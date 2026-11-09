@@ -1,0 +1,829 @@
+//! The settings window: one dark stage under a light that follows the cursor (and moves into
+//! the orb while you speak), a floating glass dock, and eight pages.
+
+pub mod kit;
+pub mod overlay;
+pub mod palette;
+pub mod advanced;
+pub mod brand;
+pub mod fx;
+pub mod extra;
+pub mod landing;
+mod pages;
+mod style;
+
+use std::collections::BTreeMap;
+use std::sync::mpsc::Sender;
+
+use rune::{AppHandle, Cx, El, Live, PointerPress, Spring, TextEdit, Tx, col, el, row, text};
+
+use crate::config::{self, Config, Legacy};
+use crate::engine::{Cmd, Phase};
+use crate::{history, notes, providers, secrets, usage};
+use kit::*;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Home,
+    Providers,
+    Models,
+    Cleanup,
+    Style,
+    Hotkeys,
+    Overlay,
+    Notes,
+    History,
+    Settings,
+    /// Settings → Advanced (not in the dock).
+    Advanced,
+}
+
+pub const SCENES: &[(&str, fn(&mut Ui))] = &[
+    ("home", |s| {
+        s.onboarding = false;
+        s.page = Page::Home;
+    }),
+    ("style", |s| {
+        s.onboarding = false;
+        s.page = Page::Style;
+        s.last_app = crate::context::App { class: "Slack".into(), title: "#echoscribe-dev - Slack".into() };
+        style::select_rule(s, "slack");
+    }),
+    ("personalities", |s| {
+        s.onboarding = false;
+        s.page = Page::Style;
+        s.style_tab = "Personalities";
+        style::select_persona(s, "casual");
+    }),
+    ("actions", |s| {
+        s.onboarding = false;
+        s.page = Page::Style;
+        s.style_tab = "Actions";
+        style::select_action(s, "formal");
+    }),
+    ("snippets", |s| {
+        s.onboarding = false;
+        s.page = Page::Style;
+        s.style_tab = "Snippets";
+    }),
+    ("command", |s| {
+        s.onboarding = false;
+        s.phase = Phase::Listening { model: "deepgram/nova-3".into(), near_cap: false, mode: crate::engine::Mode::Command(42), app: "Slack".into(), persona: "Casual chat".into(), locked: false, paused: false, code: false, phone: false };
+        s.levels = (0..48).map(|i| (i as f32 * 0.7).sin().abs() * 0.8 + 0.1).collect();
+    }),
+    ("listening", |s| {
+        s.onboarding = false;
+        s.phase = Phase::Listening { model: "deepgram/nova-3".into(), near_cap: false, mode: crate::engine::Mode::Dictate, app: "Slack".into(), persona: "Casual chat".into(), locked: true, paused: false, code: false, phone: false };
+        s.levels = (0..48).map(|i| (i as f32 * 0.7).sin().abs() * 0.8 + 0.1).collect();
+    }),
+    ("providers", |s| {
+        s.onboarding = false;
+        s.page = Page::Providers;
+    }),
+    ("models", |s| {
+        s.onboarding = false;
+        s.page = Page::Models;
+    }),
+    ("cleanup", |s| {
+        s.onboarding = false;
+        s.page = Page::Cleanup;
+    }),
+    ("hotkeys", |s| {
+        s.onboarding = false;
+        s.page = Page::Hotkeys;
+    }),
+    ("overlay", |s| {
+        s.onboarding = false;
+        s.page = Page::Overlay;
+    }),
+    ("history", |s| {
+        s.onboarding = false;
+        s.page = Page::History;
+    }),
+    ("settings", |s| {
+        s.onboarding = false;
+        s.page = Page::Settings;
+    }),
+    ("notes", |s| {
+        s.onboarding = false;
+        s.page = Page::Notes;
+        extra::select_note(s, "scratch");
+    }),
+    ("jump", |s| {
+        s.onboarding = false;
+        s.jump_open = true;
+    }),
+    ("advanced", |s| {
+        s.onboarding = false;
+        advanced::open(s);
+    }),
+    ("onboarding", |s| s.onboarding = true),
+];
+
+/// The dock: what you use every day, then (after a divider) what you set up once.
+pub const PAGES: [(Page, &str); 10] = [
+    (Page::Home, "Home"),
+    (Page::Style, "Style"),
+    (Page::Cleanup, "Words"),
+    (Page::Notes, "Notes"),
+    (Page::History, "History"),
+    (Page::Providers, "Providers"),
+    (Page::Models, "Models"),
+    (Page::Hotkeys, "Hotkeys"),
+    (Page::Overlay, "Overlay"),
+    (Page::Settings, "Settings"),
+];
+/// Pages before this index are the everyday group.
+pub const DAILY: usize = 5;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum KeyState {
+    Missing,
+    Saved,
+    Checking,
+    Good(String),
+    Bad(String),
+}
+
+pub struct KeyField {
+    pub edit: TextEdit,
+    pub state: KeyState,
+    pub masked: Option<String>,
+    pub editing: bool,
+}
+
+pub struct Ui {
+    pub page: Page,
+    pub light: [f32; 2],
+    pub light_live: Live<[f32; 2]>,
+    pub cfg: Config,
+    pub engine: Option<Sender<Cmd>>,
+    pub handle: Option<AppHandle<Ui>>,
+    pub phase: Phase,
+    pub levels: Vec<f32>,
+    pub keys: BTreeMap<&'static str, KeyField>,
+    pub or_models: Vec<String>,
+    pub or_state: String,
+    pub model_tab: String,
+    pub node: &'static str,
+    pub word: TextEdit,
+    pub alias: TextEdit,
+    pub custom: TextEdit,
+    pub history: Vec<history::Entry>,
+    pub hist_sel: usize,
+    pub search: TextEdit,
+    pub legacy: Legacy,
+    pub onboarding: bool,
+    pub onboard_done: bool,
+    pub toast: Option<(String, bool)>,
+    pub held_key: bool,
+    pub autostart: bool,
+    pub overlay: Option<rune::OverlayHandle<overlay::OverlayState>>,
+    pub style_tab: &'static str,
+    pub last_app: crate::context::App,
+    pub sel_rule: String,
+    pub sel_persona: String,
+    pub sel_action: String,
+    pub f_name: TextEdit,
+    pub f_class: TextEdit,
+    pub f_title: TextEdit,
+    pub p_name: TextEdit,
+    pub p_prompt: TextEdit,
+    pub p_raw: TextEdit,
+    pub p_out: TextEdit,
+    pub persona_try: Option<Result<String, String>>,
+    pub a_name: TextEdit,
+    pub a_prompt: TextEdit,
+    pub n_trigger: TextEdit,
+    pub n_text: TextEdit,
+    pub live_text: String,
+    pub suggestions: Vec<(String, u32)>,
+    pub notes: Vec<notes::Note>,
+    pub note_sel: String,
+    pub note_title: TextEdit,
+    pub note_body: TextEdit,
+    pub jump_open: bool,
+    pub jump_q: TextEdit,
+    pub jump_sel: usize,
+    pub onboard_step: u8,
+    pub can_retry: bool,
+    pub hist_app: String,
+    pub hist_edit: TextEdit,
+    pub hist_editing: bool,
+    pub profile_name: TextEdit,
+    pub m_phrase: TextEdit,
+    pub m_cmd: TextEdit,
+    pub l_bin: TextEdit,
+    pub l_model: TextEdit,
+    pub sync_edit: TextEdit,
+    pub hook_edit: TextEdit,
+    pub practice: TextEdit,
+    pub usage: usage::Month,
+    pub f_words: TextEdit,
+    pub t_name: TextEdit,
+    pub t_prompt: TextEdit,
+    pub adv_tab: &'static str,
+    pub net: Vec<crate::netlog::Call>,
+    pub logs: Vec<String>,
+    pub checks: Vec<crate::doctor::Check>,
+    pub mics: Vec<crate::audio::Mic>,
+    /// Background jobs in flight (the thin bar under the header).
+    pub busy: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    /// What the toast's Undo button restores.
+    pub undo: Option<Box<dyn Fn(&mut Ui)>>,
+    pub settings_tab: &'static str,
+    pub shortcuts_open: bool,
+    /// Hotkeys written and included (for the setup checklist), read on load.
+    pub hotkeys_ok: bool,
+    /// When the last words landed (the spark burst).
+    pub landed_at: Option<std::time::Instant>,
+}
+
+impl Ui {
+    pub fn new() -> Ui {
+        let cfg = Config::load();
+        let legacy = config::read_legacy();
+        let mut keys = BTreeMap::new();
+        for p in secrets::PROVIDERS {
+            let k = secrets::get(p);
+            keys.insert(
+                p,
+                KeyField {
+                    edit: TextEdit::new("").secure(),
+                    state: if k.is_some() { KeyState::Saved } else { KeyState::Missing },
+                    masked: k.as_deref().map(secrets::mask),
+                    editing: false,
+                },
+            );
+        }
+        let onboarding = !cfg.onboarded && (!cfg.imported_legacy || secrets::PROVIDERS.iter().all(|p| !secrets::has(p)));
+        Ui {
+            page: Page::Home,
+            light: [420.0, 160.0],
+            light_live: Live::new([420.0 - 700.0, 160.0 - 700.0]),
+            history: history::load(cfg.history_days),
+            engine: None,
+            handle: None,
+            phase: Phase::Idle,
+            levels: vec![0.0; 48],
+            keys,
+            or_models: Vec::new(),
+            or_state: String::new(),
+            model_tab: "All".into(),
+            node: "asr",
+            word: TextEdit::new(""),
+            alias: TextEdit::new(""),
+            custom: TextEdit::new(""),
+            hist_sel: 0,
+            search: TextEdit::new(""),
+            legacy,
+            onboarding,
+            onboard_done: false,
+            toast: None,
+            held_key: false,
+            autostart: crate::autostart::enabled(),
+            overlay: None,
+            style_tab: "Apps",
+            last_app: crate::engine::read_last_app(),
+            sel_rule: String::new(),
+            sel_persona: String::new(),
+            sel_action: String::new(),
+            f_name: TextEdit::new(""),
+            f_class: TextEdit::new(""),
+            f_title: TextEdit::new(""),
+            p_name: TextEdit::new(""),
+            p_prompt: TextEdit::new(""),
+            p_raw: TextEdit::new(""),
+            p_out: TextEdit::new(""),
+            persona_try: None,
+            a_name: TextEdit::new(""),
+            a_prompt: TextEdit::new(""),
+            n_trigger: TextEdit::new(""),
+            n_text: TextEdit::new(""),
+            live_text: String::new(),
+            suggestions: Vec::new(),
+            notes: notes::load(),
+            note_sel: String::new(),
+            note_title: TextEdit::new(""),
+            note_body: TextEdit::new(""),
+            jump_open: false,
+            jump_q: TextEdit::new(""),
+            jump_sel: 0,
+            onboard_step: 0,
+            can_retry: false,
+            hist_app: String::new(),
+            hist_edit: TextEdit::new(""),
+            hist_editing: false,
+            profile_name: TextEdit::new(""),
+            m_phrase: TextEdit::new(""),
+            m_cmd: TextEdit::new(""),
+            l_bin: TextEdit::new(&cfg.local_bin),
+            l_model: TextEdit::new(&cfg.local_model),
+            sync_edit: TextEdit::new(&cfg.sync_dir),
+            hook_edit: TextEdit::new(&cfg.post_hook),
+            practice: TextEdit::new(""),
+            usage: usage::load(),
+            f_words: TextEdit::new(""),
+            t_name: TextEdit::new(""),
+            t_prompt: TextEdit::new(""),
+            adv_tab: "Network",
+            net: Vec::new(),
+            logs: Vec::new(),
+            checks: Vec::new(),
+            mics: crate::audio::mics(),
+            busy: Default::default(),
+            undo: None,
+            settings_tab: "Essentials",
+            shortcuts_open: false,
+            hotkeys_ok: hotkeys_ok(),
+            landed_at: None,
+            cfg,
+        }
+    }
+
+    /// Re-reads the config another process (or the engine) changed.
+    pub fn reload(&mut self) {
+        self.cfg = Config::load();
+        self.suggestions = crate::learn::suggestions(&self.cfg);
+        self.notes = notes::load();
+        self.usage = usage::load();
+        self.hotkeys_ok = hotkeys_ok();
+        crate::theme::apply(self.cfg.follow_theme);
+    }
+
+    /// Saves the config and tells the engine to re-read it.
+    pub fn commit(&mut self) {
+        if let Err(e) = self.cfg.save() {
+            self.toast = Some((format!("Couldn't save settings: {e}"), false));
+        }
+        let _ = crate::sync::push(&self.cfg);
+        self.send(Cmd::Reload);
+    }
+
+    pub fn send(&self, c: Cmd) {
+        if let Some(e) = &self.engine {
+            let _ = e.send(c);
+        }
+    }
+
+    pub fn toast(&mut self, msg: impl Into<String>, good: bool, _tx: &mut Tx) {
+        let msg = msg.into();
+        self.toast = Some((msg.clone(), good));
+        self.undo = None;
+        self.later(4000, move |s| {
+            if s.toast.as_ref().is_some_and(|t| t.0 == msg) {
+                s.toast = None;
+            }
+        });
+    }
+
+    /// A toast with an Undo button, for anything deleted: nothing asks "are you sure?", and
+    /// nothing is lost to a misclick.
+    pub fn toast_undo(&mut self, msg: impl Into<String>, undo: impl Fn(&mut Ui) + 'static) {
+        let msg = msg.into();
+        self.toast = Some((msg.clone(), true));
+        self.undo = Some(Box::new(undo));
+        self.later(7000, move |s| {
+            if s.toast.as_ref().is_some_and(|t| t.0 == msg) {
+                s.toast = None;
+                s.undo = None;
+            }
+        });
+    }
+
+    /// Runs `apply` after `ms` on the UI thread (timers; not shown as activity).
+    pub fn later(&self, ms: u64, apply: impl FnOnce(&mut Ui) + Send + 'static) {
+        let Some(h) = self.handle.clone() else { return };
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            h.update(move |s, _| apply(s));
+        });
+    }
+
+    /// Sends the overlay settings to the live overlay.
+    pub fn push_overlay_prefs(&self) {
+        if let Some(o) = &self.overlay {
+            let prefs = self.cfg.overlay.clone();
+            let top = prefs.position == "Top";
+            o.set_edge(if top { rune::ScreenEdge::Top } else { rune::ScreenEdge::Bottom });
+            o.update(move |st, _| st.prefs = prefs);
+        }
+    }
+
+    /// Runs `work` on a thread and applies its result on the UI thread.
+    pub fn background<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static, apply: impl FnOnce(&mut Ui, T) + Send + 'static) {
+        let Some(h) = self.handle.clone() else { return };
+        let busy = self.busy.clone();
+        busy.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        std::thread::spawn(move || {
+            let r = work();
+            h.update(move |s, _| {
+                busy.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+                apply(s, r)
+            });
+        });
+    }
+
+    pub fn listening(&self) -> bool {
+        matches!(self.phase, Phase::Listening { .. })
+    }
+
+    pub fn verify_key(&mut self, provider: &'static str) {
+        let Some(k) = secrets::get(provider) else { return };
+        if let Some(f) = self.keys.get_mut(provider) {
+            f.state = KeyState::Checking;
+        }
+        self.background(
+            move || providers::verify(provider, &k),
+            move |s, r| {
+                if let Some(f) = s.keys.get_mut(provider) {
+                    f.state = match r {
+                        Ok(n) => KeyState::Good(n),
+                        Err(e) => KeyState::Bad(e),
+                    };
+                }
+            },
+        );
+    }
+
+    pub fn load_or_models(&mut self) {
+        if !secrets::has("openrouter") || self.or_state == "loading" {
+            return;
+        }
+        self.or_state = "loading".into();
+        self.background(providers::openrouter_audio_models, |s, r| match r {
+            Ok(v) => {
+                s.or_state = format!("{} audio models", v.len());
+                s.or_models = v;
+            }
+            Err(e) => s.or_state = e,
+        });
+    }
+}
+
+/// Audio files dropped anywhere on the window are transcribed into Notes.
+fn on_drop(s: &mut Ui, files: &[std::path::PathBuf], tx: &mut Tx) {
+    for f in files {
+        s.send(Cmd::TranscribeFile(f.clone()));
+    }
+    let n = files.len();
+    s.toast(format!("Transcribing {n} file{} into Notes", if n == 1 { "" } else { "s" }), true, tx);
+}
+
+/// Window keys nothing focused claimed: Ctrl K opens the jump palette, Escape closes it.
+fn hotkeys_ok() -> bool {
+    let home = config::home();
+    home.join(".config/hypr/echoscribe.lua").exists() && std::fs::read_to_string(home.join(".config/hypr/bindings.lua")).is_ok_and(|s| s.contains("echoscribe.lua"))
+}
+
+/// Goes to a dock page the way the dock does (with its refreshes).
+pub fn go(s: &mut Ui, p: Page) {
+    s.page = p;
+    match p {
+        Page::History => s.history = history::load(s.cfg.history_days),
+        Page::Models => s.load_or_models(),
+        Page::Style => s.last_app = crate::engine::read_last_app(),
+        Page::Cleanup => s.suggestions = crate::learn::suggestions(&s.cfg),
+        Page::Notes => {
+            s.notes = notes::load();
+            if s.note_sel.is_empty() {
+                extra::select_note(s, "scratch");
+            }
+        }
+        Page::Settings => {
+            s.usage = usage::load();
+            s.mics = crate::audio::mics();
+        }
+        _ => {}
+    }
+}
+
+/// Window keys nothing focused claimed: Ctrl K jump, Ctrl 1–0 dock pages, Ctrl , Settings,
+/// ? the shortcut sheet, Escape closes whatever floats.
+pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx) -> bool {
+    if ev.is_command('k') {
+        s.jump_open ^= true;
+        s.shortcuts_open = false;
+        s.jump_q.clear();
+        s.jump_sel = 0;
+        return true;
+    }
+    if ev.is_command(',') {
+        go(s, Page::Settings);
+        return true;
+    }
+    for (i, d) in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'].into_iter().enumerate() {
+        if ev.is_command(d) {
+            go(s, PAGES[i].0);
+            return true;
+        }
+    }
+    if ev.key == rune::Key::Escape {
+        if s.jump_open || s.shortcuts_open || s.toast.is_some() {
+            s.jump_open = false;
+            s.shortcuts_open = false;
+            s.toast = None;
+            s.undo = None;
+            return true;
+        }
+        if s.page == Page::Advanced {
+            s.page = Page::Settings;
+            return true;
+        }
+        return false;
+    }
+    if ev.key == rune::Key::Text("?".into()) && !s.jump_open {
+        s.shortcuts_open ^= true;
+        return true;
+    }
+    false
+}
+
+fn on_move(s: &mut Ui, p: PointerPress) {
+    s.light = [p.x, p.y];
+    s.light_live.set([p.x - 700.0, p.y - 700.0]);
+}
+
+/// The light the stage is lit by: the cursor, or the orb while listening on Home.
+pub fn light_at(s: &Ui, cx: &Cx<Ui>) -> [f32; 2] {
+    if s.listening() && s.page == Page::Home {
+        if let Some(r) = cx.window_layout("orb") {
+            return [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0];
+        }
+    }
+    s.light
+}
+
+fn header(s: &Ui) -> El {
+    let (dot, status) = match &s.phase {
+        Phase::Listening { .. } => (Some(ember()), "Listening".to_string()),
+        Phase::Transcribing { .. } => (Some(c("#E6EEFF")), "Transcribing".to_string()),
+        Phase::Cleaning { .. } => (Some(c("#E6E1FF")), "Cleaning up".to_string()),
+        Phase::Working { title, .. } => (Some(c("#E6E1FF")), title.clone()),
+        Phase::Notice(n) => (Some(warm()), n.clone()),
+        Phase::Error(e) => (Some(bad()), e.clone()),
+        _ if !s.cfg.enabled => (None, "Dictation is off".to_string()),
+        _ => (Some(ok()), "Ready · hold Right Ctrl".to_string()),
+    };
+    row()
+        .key("header")
+        .w_full()
+        .px(32.0)
+        .py(22.0)
+        .gap(16.0)
+        .items_center()
+        .child(
+            row()
+                .key("brand")
+                .gap(10.0)
+                .items_center()
+                .grow(1.0)
+                .on_press(|s: &mut Ui| s.page = Page::Home)
+                .child(brand::lockup(20.0)),
+        )
+        .child({
+            let pinned = s.cfg.persona_mode != "auto";
+            let name = if pinned { s.cfg.persona(&s.cfg.persona_mode).name } else { "Voice by app".to_string() };
+            row()
+                .key("persona-chip")
+                .role("button")
+                .label("Cycle personality")
+                .h(30.0)
+                .px(12.0)
+                .gap(8.0)
+                .items_center()
+                .radius(15.0)
+                .fill(white(0.04))
+                .border(1.0, if pinned { warm().alpha(0.3) } else { white(0.08) })
+                .hover(white(0.07))
+                .press_scale(0.96)
+                .on_press(|s: &mut Ui| s.send(Cmd::Persona("next".into())))
+                .child(el().size(6.0, 6.0).radius(3.0).fill(if pinned { warm() } else { ink3() }))
+                .child(text(name).font(small()).color(ink2()))
+        })
+        .child(mode_chip("hinglish-chip", "Hinglish", s.cfg.hinglish, "Toggle Hinglish", |s: &mut Ui| s.send(Cmd::Hinglish)))
+        .child(mode_chip(
+            "code-chip",
+            match s.cfg.code_mode.as_str() {
+                "on" => "Code · everywhere",
+                "off" => "Code · off",
+                _ => "Code · editors",
+            },
+            s.cfg.code_mode == "on",
+            "Cycle code mode",
+            |s: &mut Ui| s.send(Cmd::Code),
+        ))
+        .child(row().gap(8.0).items_center().child(led(dot)).child(text(status).font(small()).color(ink2()).max_lines(1).max_w(420.0)))
+        .child(
+            row()
+                .key("find")
+                .role("button")
+                .label("Find anything (Ctrl K)")
+                .h(30.0)
+                .px(10.0)
+                .gap(8.0)
+                .items_center()
+                .radius(9.0)
+                .border(1.0, white(0.08))
+                .hover(white(0.05))
+                .press_scale(0.96)
+                .on_press(|s: &mut Ui| {
+                    s.jump_open = true;
+                    s.jump_q.clear();
+                    s.jump_sel = 0;
+                })
+                .child(text("⌕").font(rune::TextStyle::new(13.0, 400.0)).color(ink3()))
+                .child(text("Ctrl K").font(mono(11.0)).color(ink3())),
+        )
+}
+
+/// A small pill in the header for a quick switch; lit when on.
+fn mode_chip(key: &str, name: &str, on: bool, label_text: &str, f: fn(&mut Ui)) -> El {
+    row()
+        .key(key.to_string())
+        .role("switch")
+        .label(label_text.to_string())
+        .checked(on)
+        .h(30.0)
+        .px(12.0)
+        .gap(8.0)
+        .items_center()
+        .radius(15.0)
+        .fill(if on { warm().alpha(0.08) } else { white(0.03) })
+        .border(1.0, if on { warm().alpha(0.35) } else { white(0.08) })
+        .hover(white(0.07))
+        .press_scale(0.96)
+        .on_press(move |s: &mut Ui| {
+            f(s);
+            // The engine saves the switch; read it back a moment later.
+            s.background(|| std::thread::sleep(std::time::Duration::from_millis(150)), |s, _| s.reload());
+        })
+        .child(el().size(6.0, 6.0).radius(3.0).fill(if on { warm() } else { ink3() }))
+        .child(text(name.to_string()).font(small()).color(if on { ink() } else { ink2() }))
+}
+
+/// A hairline of light under the header while anything works in the background.
+fn busy_bar(s: &Ui) -> El {
+    let n = s.busy.load(std::sync::atomic::Ordering::Relaxed);
+    let bar = el().key("busy").w_full().h(1.0);
+    if n == 0 {
+        return bar;
+    }
+    bar.radial_gradient([0.5, 0.5], 700.0, [(0.0, warm().alpha(0.9)), (0.6, warm().alpha(0.25)), (1.0, Color::TRANSPARENT)]).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.25, 1.0))
+}
+
+fn dock(s: &Ui) -> El {
+    let mut d = row()
+        .key("dock")
+        .role("tablist")
+        .gap(4.0)
+        .padding(6.0)
+        .radius(19.0)
+        .fill(c("#161619").alpha(0.62))
+        .backdrop_blur(26.0)
+        .border(1.0, white(0.08))
+        .shadow(18.0, 50.0, black(0.75))
+        .box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: warm().alpha(0.12), inset: true })
+        .focus_group();
+    for (i, (p, name)) in PAGES.into_iter().enumerate() {
+        if i == DAILY {
+            d = d.child(el().w(1.0).h(22.0).mx(6.0).self_center().fill(white(0.12)));
+        }
+        let on = s.page == p;
+        let mut b = row()
+            .key(format!("dock-{name}"))
+            .role("tab")
+            .label(name)
+            .checked(on)
+            .h(40.0)
+            .px(14.0)
+            .center()
+            .radius(13.0)
+            .motion(SNAP)
+            .press_scale(0.94)
+            .shortcut_hint(if i < 10 { format!("Ctrl {}", (i + 1) % 10) } else { String::new() })
+            .on_press(move |s: &mut Ui| go(s, p))
+            .child(text(name).font(rune::TextStyle::new(12.5, 500.0)).color(if on { c("#0B0B0C") } else { c("#9A9AA2") }));
+        if on {
+            b = b.fill(c("#E4E6EA")).gradient(Color::WHITE, c("#CFD1D6")).shadow(3.0, 10.0, black(0.6));
+        } else {
+            b = b.hover(white(0.07));
+        }
+        d = d.child(b);
+    }
+    d
+}
+
+use rune::Color;
+
+pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    let light = light_at(s, cx);
+    let warmth = if s.listening() && s.page == Page::Home { 1.0 } else { 0.0 };
+    let col_light = if warmth > 0.5 { c("#FF965F") } else { warm() };
+    let glow = el()
+        .key("light")
+        .size(1400.0, 1400.0)
+        .absolute(0.0, 0.0)
+        .radial_gradient([0.5, 0.5], 700.0, [(0.0, col_light.alpha(0.10 + 0.08 * warmth)), (0.32, col_light.alpha(0.04 + 0.03 * warmth)), (1.0, Color::TRANSPARENT)])
+        .live_offset(s.light_live.smooth(Spring::new(0.45, 0.0)))
+        .inert();
+    let page = match s.page {
+        Page::Home => col().gap(28.0).child(extra::home_banner(s)).child(extra::setup_card(s, cx, light)).child(pages::home(s, cx, light)),
+        Page::Notes => extra::notes_page(s, cx, light),
+        Page::Providers => pages::providers(s, cx, light),
+        Page::Models => pages::models(s, cx, light),
+        Page::Cleanup => pages::cleanup(s, cx, light),
+        Page::Style => style::page(s, cx, light),
+        Page::Hotkeys => pages::hotkeys(s, cx, light),
+        Page::Overlay => pages::overlay_page(s, cx, light),
+        Page::History => extra::history_page(s, cx, light),
+        Page::Settings => extra::settings(s, cx, light),
+        Page::Advanced => advanced::page(s, cx, light),
+    };
+    let mut root = col()
+        .key("stage")
+        .w_full()
+        .h_full()
+        .fill(stage())
+        .clip_rounded(0.0)
+        .on_pointer_move(on_move)
+        .on_drop_files(on_drop)
+        .child(glow)
+        .child(header(s))
+        .child(busy_bar(s))
+        .child(
+            col()
+                .key("scroll")
+                .w_full()
+                .grow(1.0)
+                .min_h(0.0)
+                .scroll(rune::ScrollSpec { stick_bottom: false })
+                .child(col().key(format!("page-{:?}", s.page)).w_full().max_w(1280.0).self_center().px(48.0).pt(8.0).pb(120.0).gap(40.0).transition(rune::Transition::opacity()).child(page)),
+        )
+        .child(row().key("dock-wrap").w_full().pin(Some(0.0), None, Some(0.0), Some(22.0)).justify_center().child(dock(s)));
+    if let Some((msg, good)) = &s.toast {
+        root = root.child(
+            row()
+                .key("toast")
+                .pin(None, Some(70.0), Some(28.0), None)
+                .gap(10.0)
+                .items_center()
+                .px(14.0)
+                .py(11.0)
+                .radius(13.0)
+                .fill(c("#18181B").alpha(0.92))
+                .border(1.0, if *good { white(0.09) } else { bad().alpha(0.3) })
+                .shadow(16.0, 36.0, black(0.7))
+                .transition(rune::Transition::offset(0.0, -10.0))
+                .on_press(|s: &mut Ui| s.toast = None)
+                .child(led(Some(if *good { ok() } else { bad() })))
+                .child(text(msg.clone()).font(rune::TextStyle::new(13.0, 400.0)).color(ink()).max_w(380.0).wrap())
+                .child(if s.undo.is_some() {
+                    row()
+                        .key("toast-undo")
+                        .role("button")
+                        .label("Undo")
+                        .h(26.0)
+                        .px(10.0)
+                        .ml(6.0)
+                        .center()
+                        .radius(8.0)
+                        .fill(warm().alpha(0.12))
+                        .hover(warm().alpha(0.2))
+                        .on_press(|s: &mut Ui| {
+                            if let Some(f) = s.undo.take() {
+                                f(s);
+                            }
+                            s.toast = None;
+                        })
+                        .child(text("Undo").font(rune::TextStyle::new(12.5, 600.0)).color(warm()))
+                } else {
+                    el()
+                }),
+        );
+    }
+    if s.onboarding {
+        root = root.child(extra::onboarding(s, cx, light));
+    }
+    if s.jump_open {
+        root = root.child(extra::jump(s));
+    }
+    if s.shortcuts_open {
+        root = root.child(extra::shortcuts(s));
+    }
+    root
+}
+
+
+/// What the window's effects show now.
+pub fn mood(s: &Ui) -> fx::Mood {
+    fx::Mood {
+        listening: s.listening() && s.page == Page::Home,
+        working: matches!(s.phase, Phase::Transcribing { .. } | Phase::Cleaning { .. } | Phase::Working { .. }) && s.page == Page::Home,
+        level: s.levels.last().copied().unwrap_or(0.0),
+        landed: fx::since(s.landed_at).filter(|_| s.page == Page::Home),
+        calm: s.cfg.reduce_motion,
+        fire: true,
+        arcs: true,
+    }
+}

@@ -1,0 +1,31 @@
+[package]
+name = "echoscribe"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Hold Right Ctrl, speak, it writes. Cloud dictation for Hyprland, built with Rune."
+
+[dependencies]
+rune = { git = "https://github.com/anomalyco/rune", rev = "5d421fd908ba19b760b93a3dcf821e159ec1d4d7" }
+rune-fx = { git = "https://github.com/anomalyco/rune", rev = "5d421fd908ba19b760b93a3dcf821e159ec1d4d7" }
+# Only to name the types rune-fx and Rune's compositor hand over; Rune pins the version.
+wgpu = { version = "30", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+ureq = { version = "2.12", features = ["json"] }
+base64 = "0.22"
+strsim = "0.11"
+tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
+atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio"] }
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+chacha20poly1305 = "0.10"
+futures-lite = "2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2

@@ -1,0 +1,866 @@
+//! The eight pages and the first-run sheet.
+
+use rune::{Color, Cx, El, TextStyle, Tx, col, el, row, text, text_input};
+
+use super::kit::*;
+use super::{KeyState, Page, Ui};
+use crate::config::Word;
+use crate::engine::{Cmd, Phase};
+use crate::{history, hypr, providers, secrets};
+
+/// The EchoScribe mark (see `brand`).
+pub fn glyph(size: f32, color: Color) -> El {
+    super::brand::mark(size, color, false)
+}
+
+pub fn title(kicker: &str, headline: &str, sub: &str) -> El {
+    // Kickers were numbered in dock order; the dock order changed, so the numbers go.
+    let kicker = match kicker.split_once(" · ") {
+        Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => rest,
+        _ => kicker,
+    };
+    col()
+        .gap(10.0)
+        .child(label(kicker))
+        .child(text(headline).font(display(52.0)).color(ink()))
+        .child(text(sub).font(TextStyle::new(14.0, 400.0)).color(c("#8F8F97")).max_w(620.0).wrap())
+}
+
+fn panel(s: &Ui, cx: &Cx<Ui>, key: &str, light: [f32; 2]) -> El {
+    let warmth = if s.listening() && s.page == Page::Home { 1.0 } else { 0.0 };
+    glass(key, cx.window_layout(key), light, warmth)
+}
+
+fn transcribers() -> Vec<(&'static str, &'static str, &'static str, &'static str, &'static str)> {
+    vec![
+        ("deepgram/nova-3", "Multilingual, code-switching", "English + Hindi mixed", "~210 ms", "$0.0043/min"),
+        ("deepgram/nova-3-medical", "Clinical vocabulary", "Domain terms", "~230 ms", "$0.0043/min"),
+        ("sarvam/saaras:v4", "22 Indic languages, auto-detect", "Indic, Hinglish", "~390 ms", "₹30/hr"),
+        ("groq/whisper-large-v3-turbo", "Whisper on fast hardware", "Speed, 99 languages", "~150 ms", "$0.04/hr"),
+        ("groq/whisper-large-v3", "Full Whisper", "Accuracy", "~300 ms", "$0.11/hr"),
+    ]
+}
+
+const OPENROUTER_SEED: [&str; 3] = ["google/gemini-2.5-flash", "mistralai/voxtral-small-24b-2507", "openai/gpt-4o-audio-preview"];
+
+pub const CLEANERS: [(&str, &str, &str); 6] = [
+    ("sarvam/sarvam-105b-conversations", "Indic-aware, natural Hinglish", "~380 ms"),
+    ("sarvam/sarvam-m", "Smaller, faster", "~220 ms"),
+    ("groq/llama-3.3-70b-versatile", "Fastest, English first", "~180 ms"),
+    ("openrouter/anthropic/claude-haiku-4.5", "Careful with meaning and code", "~600 ms"),
+    ("openrouter/google/gemini-2.5-flash", "Cheap, multilingual", "~500 ms"),
+    ("off", "Type the raw transcript", "0 ms"),
+];
+
+fn short(model: &str) -> &str {
+    if model == "off" { "off" } else { providers::model_of(model) }
+}
+
+// ---------------------------------------------------------------- Home
+
+pub fn home(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let listening = s.listening();
+    let orb_at = cx.window_layout("orb").map(|r| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]).unwrap_or([600.0, 300.0]);
+    let center = super::brand::hero(s, if listening { light } else { s.light }, orb_at);
+
+    let (headline, sub) = match &s.phase {
+        Phase::Listening { mode: crate::engine::Mode::Command(n), .. } => ("Say what to change.".to_string(), format!("Editing {n} selected words · release Right Alt when done")),
+        Phase::Listening { mode: crate::engine::Mode::Write, .. } => ("Say what to write.".to_string(), "Nothing selected, so this writes new text · release Right Alt".to_string()),
+        Phase::Listening { locked: true, app, persona, .. } => ("Hands-free.".to_string(), format!("Into {app} as {persona} · press Right Ctrl to send")),
+        Phase::Listening { app, persona, .. } => ("Listening…".to_string(), format!("Into {app} as {persona} · release Right Ctrl to send")),
+        Phase::Transcribing { model } => ("Transcribing…".to_string(), format!("{} is listening back", short(model))),
+        Phase::Cleaning { engine, persona } => ("Cleaning up…".to_string(), format!("{} is polishing it as {persona}", short(engine))),
+        Phase::Working { title, detail } => (format!("{title}…"), detail.clone()),
+        Phase::Notice(n) => (n.clone(), "Hold Right Ctrl and speak.".to_string()),
+        Phase::Done { latency_ms, copied, .. } => (if *copied { "Copied to clipboard.".into() } else { "Typed.".into() }, format!("{:.2} s round trip", *latency_ms as f32 / 1000.0)),
+        Phase::Error(e) => ("That didn't work.".to_string(), e.clone()),
+        Phase::Idle if !s.cfg.enabled => ("Dictation is off.".to_string(), "Turn it on in Settings.".to_string()),
+        Phase::Idle => ("Hold Right Ctrl and speak.".to_string(), "Or click the orb. Move the cursor and the light follows.".to_string()),
+    };
+
+    let today: Vec<&history::Entry> = s.history.iter().filter(|e| history::when(e.at).0 == "Today").collect();
+    let words: usize = today.iter().map(|e| e.text.split_whitespace().count()).sum();
+    let avg = if s.history.is_empty() { 0.0 } else { s.history.iter().take(20).map(|e| e.latency_ms as f32).sum::<f32>() / s.history.len().min(20) as f32 / 1000.0 };
+    let saved = words as f32 / 40.0 - today.iter().map(|e| e.seconds).sum::<f32>() / 60.0;
+    let readout = |k: &str, v: String, unit: &str| {
+        col().gap(2.0).child(label(k)).child(row().items_end().gap(4.0).child(text(v).font(display(28.0)).color(ink())).child(text(unit.to_string()).font(TextStyle::new(13.0, 400.0)).color(c("#8F8F97"))))
+    };
+    let stats = col().key("stats").gap(22.0).child(readout("Words today", words.to_string(), "")).child(readout("Round trip", format!("{avg:.2}"), "s")).child(readout("Time saved", format!("{:.0}", saved.max(0.0)), "min"));
+    let mut prov = col().key("prov").gap(10.0).items_end().child(label("Providers"));
+    for p in secrets::PROVIDERS {
+        let st = &s.keys[p].state;
+        let (dot, note) = match st {
+            KeyState::Missing => (None, "no key".to_string()),
+            KeyState::Saved => (Some(ok()), "saved".to_string()),
+            KeyState::Checking => (Some(c("#BFD3FF")), "checking".to_string()),
+            KeyState::Good(n) => (Some(ok()), n.clone()),
+            KeyState::Bad(_) => (Some(bad()), "rejected".to_string()),
+        };
+        prov = prov.child(row().gap(8.0).items_center().child(text(p).font(mono(12.0)).color(c("#8F8F97"))).child(led(dot)).child(text(note).font(mono(11.5)).color(ink3())));
+    }
+
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for e in s.history.iter().take(300).filter(|e| !e.app.is_empty()) {
+        match counts.iter_mut().find(|c| c.0 == e.app) {
+            Some(c) => c.1 += 1,
+            None => counts.push((e.app.clone(), 1)),
+        }
+    }
+    counts.sort_by(|a, b| b.1.cmp(&a.1));
+    if !counts.is_empty() {
+        let total: usize = counts.iter().map(|c| c.1).sum();
+        prov = prov.child(el().h(14.0)).child(label("Where you dictate"));
+        for (app, n) in counts.iter().take(4) {
+            let frac = *n as f32 / total.max(1) as f32;
+            prov = prov.child(row().gap(10.0).items_center().child(text(app.clone()).font(mono(12.0)).color(c("#8F8F97"))).child(well().w(70.0).h(5.0).radius(3.0).child(el().h(5.0).w(70.0 * frac).radius(3.0).fill(warm().alpha(0.8)))));
+        }
+    }
+    let slab = |key: &'static str, n: &str, k: &str, v: String, d: String, page: Page| {
+        panel(s, cx, key, if listening { light } else { s.light })
+            .w(236.0)
+            .padding(18.0)
+            .gap(8.0)
+            .role("button")
+            .label(k)
+            .press_scale(0.97)
+            .on_press(move |s: &mut Ui| s.page = page)
+            .child(row().justify_between().child(label(k)).child(label(n)))
+            .child(text(v).font(TextStyle::new(17.0, 500.0).tracking(-0.3)).color(ink()).max_lines(1))
+            .child(text(d).font(small()).color(c("#8F8F97")).max_lines(1))
+    };
+    let after = if s.cfg.cleanup.runs_after(&s.cfg.model) { "After every model" } else { "Off for this model" };
+    let pipeline = row()
+        .key("pipeline")
+        .gap(28.0)
+        .self_center()
+        .flex_wrap()
+        .justify_center()
+        .child(slab("slab-asr", "01", "Transcribe", short(&s.cfg.model).to_string(), providers::label(providers::provider_of(&s.cfg.model)).to_string(), Page::Models))
+        .child(slab("slab-clean", "02", "Clean up", short(&s.cfg.cleanup.engine).to_string(), after.to_string(), Page::Cleanup))
+        .child(slab("slab-words", "03", "Words", format!("{} in dictionary", s.cfg.words.len()), format!("Close matches at {}%", s.cfg.fuzzy), Page::Cleanup))
+        .child(slab(
+            "slab-style",
+            "04",
+            "Voice",
+            if s.cfg.persona_mode == "auto" { "By app".to_string() } else { s.cfg.persona(&s.cfg.persona_mode).name },
+            format!("{} app rules · {} personalities", s.cfg.rules.len(), s.cfg.personalities.len()),
+            Page::Style,
+        ));
+
+    let last = match &s.phase {
+        Phase::Done { text: t, .. } => Some(("Just now".to_string(), t.clone())),
+        _ => s.history.first().map(|e| (format!("Last dictation · {}", history::when(e.at).1), e.text.clone())),
+    };
+    let mut body = col().key("home").w_full().gap(28.0).items_center();
+    body = body.child(row().w_full().justify_between().items_start().child(stats).child(center).child(prov));
+    body = body.child(col().gap(10.0).items_center().child(text(headline).font(display(46.0)).color(ink())).child(text(sub).font(TextStyle::new(14.0, 400.0)).color(c("#8F8F97")).max_w(640.0).max_lines(2)));
+    body = body.child(super::extra::devices_strip(s));
+    body = body.child(pipeline);
+    if let Some((k, t)) = last {
+        body = body.child(col().key("last").gap(6.0).max_w(640.0).items_center().child(label(&k)).child(text(t).font(TextStyle::new(14.0, 400.0)).color(c("#D6D6DB")).wrap().max_lines(3)));
+    }
+    body
+}
+
+// ---------------------------------------------------------------- Providers
+
+fn provider_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2], p: &'static str) -> El {
+    let f = &s.keys[p];
+    let caps = match p {
+        "deepgram" => "nova-3 · keyterms · smart format",
+        "sarvam" => "saaras:v4 · sarvam-105b · Hinglish",
+        "openrouter" => "audio models · any chat model",
+        _ => "whisper-large-v3-turbo · llama",
+    };
+    let role = match p {
+        "deepgram" => "Transcribe",
+        "openrouter" => "Audio models · clean up",
+        _ => "Transcribe · clean up",
+    };
+    let (dot, state) = match &f.state {
+        KeyState::Missing => (None, "No key".to_string()),
+        KeyState::Saved => (Some(ok()), "Saved".to_string()),
+        KeyState::Checking => (Some(c("#BFD3FF")), "Checking".to_string()),
+        KeyState::Good(n) => (Some(ok()), n.clone()),
+        KeyState::Bad(e) => (Some(bad()), e.clone()),
+    };
+    let present = f.masked.is_some();
+    let mono_letters = match p {
+        "deepgram" => "Dg",
+        "sarvam" => "Sv",
+        "openrouter" => "Or",
+        _ => "Gq",
+    };
+    let key = format!("card-{p}");
+    let mut card = if present {
+        panel(s, cx, &key, light)
+    } else {
+        sunk().key(key.clone()).radius(22.0)
+    };
+    card = card.w(270.0).padding(22.0).gap(16.0);
+    if matches!(f.state, KeyState::Checking) {
+        card = card.border(1.0, c("#BFD3FF").alpha(0.7)).shadow(0.0, 24.0, c("#9EC0FF").alpha(0.35));
+    }
+    let field: El = if f.editing || !present {
+        row()
+            .gap(8.0)
+            .child(
+                well()
+                    .grow(1.0)
+                    .h(40.0)
+                    .px(12.0)
+                    .center_y()
+                    .child(
+                        text_input(&f.edit, mono(12.5))
+                            .key(format!("key-{p}"))
+                            .w_full()
+                            .single_line()
+                            .secure()
+                            .color(ink())
+                            .placeholder("Paste API key", faint())
+                            .on_edit(move |s: &mut Ui| &mut s.keys.get_mut(p).unwrap().edit)
+                            .on_submit(move |s: &mut Ui, tx| save_key(s, p, tx)),
+                    ),
+            )
+            .child(button_primary(&format!("save-{p}"), "Save", move |s: &mut Ui, tx| save_key(s, p, tx)))
+    } else {
+        row()
+            .gap(8.0)
+            .items_center()
+            .child(well().grow(1.0).h(40.0).px(12.0).center_y().child(text(f.masked.clone().unwrap_or_default()).font(mono(12.0)).color(ink2())))
+            .child(button(&format!("replace-{p}"), "Replace", move |s: &mut Ui, _| s.keys.get_mut(p).unwrap().editing = true))
+    };
+    let mut actions = row().gap(8.0);
+    if present {
+        actions = actions
+            .child(button(&format!("test-{p}"), "Test", move |s: &mut Ui, _| s.verify_key(p)))
+            .child(button(&format!("remove-{p}"), "Remove", move |s: &mut Ui, tx| {
+                secrets::clear(p);
+                let k = s.keys.get_mut(p).unwrap();
+                k.masked = None;
+                k.state = KeyState::Missing;
+                s.toast(format!("{} key removed from the keyring", providers::label(p)), true, tx);
+            }));
+    }
+    card.child(row().justify_between().items_center().child(label(role)).child(row().gap(7.0).items_center().child(led(dot)).child(text(state).font(small()).color(ink2()).max_w(150.0).max_lines(1))))
+        .child(text(mono_letters).font(display(96.0)).color(if present { c("#D8D8DE") } else { c("#1E1E22") }))
+        .child(col().gap(4.0).child(text(providers::label(p)).font(TextStyle::new(20.0, 400.0).tracking(-0.4)).color(if present { ink() } else { ink2() })).child(text(caps).font(mono(11.5)).color(ink3())))
+        .child(field)
+        .child(actions)
+}
+
+fn save_key(s: &mut Ui, p: &'static str, tx: &mut Tx) {
+    let v = s.keys[p].edit.text.clone();
+    match secrets::set(p, &v) {
+        Ok(()) => {
+            let k = s.keys.get_mut(p).unwrap();
+            k.edit.clear();
+            k.masked = Some(secrets::mask(v.trim()));
+            k.editing = false;
+            k.state = KeyState::Saved;
+            s.toast(format!("{} key saved to the keyring", providers::label(p)), true, tx);
+            s.verify_key(p);
+            if p == "openrouter" {
+                s.load_or_models();
+            }
+            s.send(Cmd::Reload);
+        }
+        Err(e) => s.toast(e, false, tx),
+    }
+}
+
+pub fn providers(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let mut cards = row().key("cards").gap(24.0).flex_wrap().items_start();
+    for (i, p) in secrets::PROVIDERS.iter().enumerate() {
+        let c = provider_card(s, cx, light, p);
+        cards = cards.child(if i % 2 == 1 { c.mt(44.0) } else { c });
+    }
+    let mut vault = panel(s, cx, "vault", light).w_full().padding(22.0).gap(14.0);
+    vault = vault.child(
+        row()
+            .gap(20.0)
+            .items_center()
+            .child(orb(54.0, cx.window_layout("vault").map(|r| [r[0] + 50.0, r[1] + 50.0]).unwrap_or(light), light))
+            .child(
+                col()
+                    .grow(1.0)
+                    .gap(3.0)
+                    .child(text("Where keys live").font(TextStyle::new(16.0, 400.0)).color(ink()))
+                    .child(text("In the system keyring (Secret Service: GNOME Keyring or KWallet), unlocked with your login. Never in a plain file. Nothing leaves this machine except the API calls themselves.").font(small()).color(c("#8F8F97")).wrap()),
+            ),
+    );
+    if s.legacy.found && !s.legacy.keys.is_empty() {
+        vault = vault.child(rule()).child(
+            row()
+                .gap(12.0)
+                .items_center()
+                .child(text(format!("{} key(s) found in ~/.config/cloud-dictate/config.env", s.legacy.keys.len())).font(small()).color(ink2()).grow(1.0))
+                .child(button("reimport", "Import them", |s: &mut Ui, _| s.onboarding = true)),
+        );
+    }
+    col().gap(40.0).child(title("02 · Providers", "Who listens.", "Each provider is a key you hold. Lit means connected; a sunk card has no key yet.")).child(cards).child(vault)
+}
+
+// ---------------------------------------------------------------- Models
+
+pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let nodes: [(&'static str, &str, String); 5] = [
+        ("mic", "Mic", "16 kHz mono".into()),
+        ("asr", "Transcribe", short(&s.cfg.model).to_string()),
+        ("clean", "Clean up", short(&s.cfg.cleanup.engine).to_string()),
+        ("words", "Words", format!("{} · {}%", s.cfg.words.len(), s.cfg.fuzzy)),
+        ("out", "Type", "wtype".into()),
+    ];
+    let mut rail = row().key("rail").w_full().justify_between().px(40.0);
+    for (id, k, v) in nodes {
+        let on = s.node == id;
+        let key = format!("node-{id}");
+        let at = cx.window_layout(&key).map(|r| [r[0] + r[2] / 2.0, r[1] + 32.0]).unwrap_or(light);
+        let mut o = orb(64.0, at, light);
+        if on {
+            o = o.shadow(0.0, 40.0, warm().alpha(0.35)).border(1.0, warm().alpha(0.5));
+        }
+        rail = rail.child(
+            col()
+                .key(key)
+                .role("tab")
+                .label(k)
+                .checked(on)
+                .gap(12.0)
+                .items_center()
+                .press_scale(0.95)
+                .on_press(move |s: &mut Ui| s.node = id)
+                .child(o)
+                .child(text(k.to_uppercase()).font(TextStyle::new(10.5, 500.0).mono().tracking(1.3)).color(if on { warm() } else { faint() }))
+                .child(text(v).font(mono(12.5)).color(if on { ink() } else { c("#8F8F97") })),
+        );
+    }
+    let line = el().h(1.0).w_full().fill(warm().alpha(0.18)).mt(-96.0).mb(95.0);
+
+    let detail: El = if s.node == "asr" {
+        let mut list = panel(s, cx, "asr-panel", light).w_full().py(8.0);
+        let providers_tabs = ["All", "Deepgram", "Sarvam", "OpenRouter", "Groq"];
+        list = list.child(
+            row()
+                .px(20.0)
+                .py(14.0)
+                .gap(16.0)
+                .items_center()
+                .flex_wrap()
+                .child(col().grow(1.0).gap(3.0).child(text("Transcription model").font(TextStyle::new(18.0, 400.0)).color(ink())).child(text("Pick the default (Right Ctrl). F9 and Super Ctrl X can each use their own.").font(small()).color(c("#8F8F97"))))
+                .child(seg("asr-tabs", &providers_tabs, &s.model_tab, |s: &mut Ui, v: &str| {
+                    s.model_tab = v.to_string();
+                    if v == "OpenRouter" {
+                        s.load_or_models();
+                    }
+                })),
+        );
+        let mut rows: Vec<(String, String, String, String)> = transcribers().into_iter().map(|(id, n, g, l, _)| (id.to_string(), n.to_string(), g.to_string(), l.to_string())).collect();
+        let or: Vec<String> = if s.or_models.is_empty() { OPENROUTER_SEED.iter().map(|x| x.to_string()).collect() } else { s.or_models.clone() };
+        for m in or.iter().take(14) {
+            rows.push((format!("openrouter/{m}"), "Audio input through chat".into(), "Multilingual".into(), "per token".into()));
+        }
+        for (id, note, good, lat) in rows {
+            let prov = providers::provider_of(&id).to_string();
+            if s.model_tab != "All" && providers::label(&prov) != s.model_tab {
+                continue;
+            }
+            let is_def = s.cfg.model == id;
+            let is_alt = s.cfg.alt_model == id;
+            let is_indic = s.cfg.indic_model == id;
+            let has_key = secrets::has(&prov);
+            let (a, b, c2) = (id.clone(), id.clone(), id.clone());
+            let chip = |key: String, lab: &'static str, on: bool, f: Box<dyn Fn(&mut Ui)>| {
+                let mut ch = row().key(key).role("button").label(lab).h(26.0).px(9.0).center().radius(8.0).on_press(move |s: &mut Ui| f(s)).child(text(lab).font(mono(11.0)).color(if on { c("#0B0B0C") } else { ink3() }));
+                ch = if on { ch.fill(warm()).shadow(0.0, 12.0, warm().alpha(0.35)) } else { ch.border(1.0, white(0.08)).hover(white(0.05)) };
+                ch
+            };
+            list = list.child(rule()).child(
+                row()
+                    .key(format!("m-{id}"))
+                    .px(20.0)
+                    .py(12.0)
+                    .gap(14.0)
+                    .items_center()
+                    .fill(if is_def { warm().alpha(0.035) } else { Color::TRANSPARENT })
+                    .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text(providers::model_of(&id).to_string()).font(mono(13.0)).color(if is_def { warm() } else { ink() }).max_lines(1)).child(text(note).font(small()).color(ink3())))
+                    .child(text(providers::label(&prov)).font(TextStyle::new(12.5, 400.0)).color(ink2()).w(90.0))
+                    .child(text(good).font(TextStyle::new(12.5, 400.0)).color(ink2()).w(150.0).max_lines(1))
+                    .child(text(lat).font(mono(11.5)).color(ink3()).w(80.0))
+                    .child(if has_key { led(Some(ok())) } else { led(None) })
+                    .child(row().gap(6.0).child(chip(format!("def-{id}"), "Right Ctrl", is_def, Box::new(move |s: &mut Ui| {
+                        s.cfg.model = a.clone();
+                        s.commit();
+                    }))).child(chip(format!("alt-{id}"), "F9", is_alt, Box::new(move |s: &mut Ui| {
+                        s.cfg.alt_model = b.clone();
+                        s.commit();
+                    }))).child(chip(format!("ind-{id}"), "Super Ctrl X", is_indic, Box::new(move |s: &mut Ui| {
+                        s.cfg.indic_model = c2.clone();
+                        s.commit();
+                    })))),
+            );
+        }
+        let note = if s.or_state.is_empty() { "OpenRouter models load from its live list once a key is saved, filtered to audio input.".to_string() } else { format!("OpenRouter: {}", s.or_state) };
+        list.child(rule()).child(text(note).font(small()).color(ink3()).px(20.0).py(12.0))
+    } else {
+        let (t, d, cta, page) = match s.node {
+            "mic" => ("Microphone", "Recorded at 16 kHz mono from the default PipeWire source. Pick the device and watch the level in Settings.", "Open Settings", Page::Settings),
+            "clean" => ("Cleanup runs after every transcriber", "One engine polishes fillers, self-corrections and Hinglish the same way whichever model heard you. Pick it, or turn it off per model.", "Tune cleanup", Page::Cleanup),
+            "words" => ("Your dictionary", "Sent to the transcriber as hints, given to the cleanup model, then matched locally so near misses get your exact spelling.", "Edit words", Page::Cleanup),
+            _ => ("Typed with wtype", "Types into the focused app at 1 ms per key. If typing is blocked, the text goes to the clipboard and the overlay says so.", "Overlay & output", Page::Overlay),
+        };
+        panel(s, cx, "node-panel", light).w_full().padding(28.0).child(
+            row()
+                .gap(24.0)
+                .items_center()
+                .flex_wrap()
+                .child(col().grow(1.0).gap(6.0).child(text(t).font(TextStyle::new(22.0, 400.0).tracking(-0.5)).color(ink())).child(text(d).font(TextStyle::new(13.5, 400.0)).color(c("#8F8F97")).wrap().max_w(620.0)))
+                .child(button_primary("node-go", cta, move |s: &mut Ui, _| s.page = page)),
+        )
+    };
+    col().gap(44.0).child(title("03 · Models", "The path your voice takes.", "Light travels left to right. Click a stage to change what happens there.")).child(col().child(rail).child(line)).child(detail)
+}
+
+// ---------------------------------------------------------------- Cleanup & words
+
+pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let mut carts = row().key("carts").gap(16.0).flex_wrap().pt(10.0);
+    for (id, note, lat) in CLEANERS {
+        let on = s.cfg.cleanup.engine == id;
+        let prov = if id == "off" { "None".to_string() } else { providers::label(providers::provider_of(id)).to_string() };
+        let key = format!("cart-{}", id.replace('/', "-"));
+        let base = if on { panel(s, cx, &key, light).border(1.0, warm().alpha(0.3)).shadow(0.0, 40.0, warm().alpha(0.12)).offset(0.0, -10.0) } else { sunk().key(key.clone()).radius(18.0) };
+        carts = carts.child(
+            base.w(176.0)
+                .h(150.0)
+                .padding(16.0)
+                .justify_between()
+                .role("radio")
+                .label(id)
+                .checked(on)
+                .motion(MORPH)
+                .on_press(move |s: &mut Ui| {
+                    s.cfg.cleanup.engine = id.to_string();
+                    s.commit();
+                })
+                .child(row().w_full().justify_between().items_center().child(text(prov.to_uppercase()).font(TextStyle::new(10.5, 500.0).mono().tracking(1.3)).color(if on { warm() } else { c("#5A5A60") })).child(led(if on { Some(warm()) } else { None })))
+                .child(col().gap(4.0).child(text(short(id).to_string()).font(mono(13.0)).color(if on { ink() } else { c("#8F8F97") }).max_lines(1)).child(text(note).font(small()).color(ink3()).wrap().max_lines(2)))
+                .child(text(lat).font(mono(11.0)).color(faint())),
+        );
+    }
+
+    let mut after = panel(s, cx, "after", light).grow(1.0).min_w(380.0).py(8.0);
+    let on_count = transcribers().iter().filter(|t| s.cfg.cleanup.after.get(t.0).copied().unwrap_or(true)).count();
+    after = after.child(row().px(22.0).py(12.0).justify_between().child(label("Clean up after")).child(text(format!("{on_count} of {} models", transcribers().len())).font(small()).color(ink3())));
+    for (id, ..) in transcribers() {
+        let on = s.cfg.cleanup.after.get(id).copied().unwrap_or(true);
+        let state = if s.cfg.cleanup.engine == "off" || !on { "raw" } else { "cleaned" };
+        after = after.child(rule()).child(setting(
+            &format!("after-{id}"),
+            short(id),
+            providers::label(providers::provider_of(id)),
+            row().gap(12.0).items_center().child(text(state).font(mono(11.0)).color(if state == "cleaned" { warm() } else { ink3() })).child(switch(&format!("sw-after-{id}"), on, short(id), move |s: &mut Ui| {
+                let v = s.cfg.cleanup.after.get(id).copied().unwrap_or(true);
+                s.cfg.cleanup.after.insert(id.to_string(), !v);
+                s.commit();
+            })),
+        ));
+    }
+
+    let r = &s.cfg.cleanup.rules;
+    let rules: [(&str, &str, &str, bool, fn(&mut Ui)); 5] = [
+        ("r-fillers", "Remove fillers and false starts", "um, uh, repeated fragments", r.fillers, |s| s.cfg.cleanup.rules.fillers ^= true),
+        ("r-corr", "Apply self-corrections", "“X, no wait, Y” keeps Y", r.corrections, |s| s.cfg.cleanup.rules.corrections ^= true),
+        ("r-punct", "Spoken punctuation and layout", "“new line”, “comma”, “new paragraph”", r.punctuation, |s| s.cfg.cleanup.rules.punctuation ^= true),
+        ("r-lists", "Lists only when dictated as lists", "Never turns prose into bullets", r.lists, |s| s.cfg.cleanup.rules.lists ^= true),
+        ("r-hing", "Hindi as Hinglish", "Latin script, English words kept, for every model", r.hinglish, |s| s.cfg.cleanup.rules.hinglish ^= true),
+    ];
+    let mut style = panel(s, cx, "style", light).grow(1.0).min_w(380.0).py(8.0);
+    style = style.child(
+        row().px(22.0).py(12.0).gap(12.0).items_center().justify_between().flex_wrap().child(label("Style")).child(seg("preset", &["Verbatim", "Clean", "Formal", "Casual", "Code"], &s.cfg.cleanup.preset, |s: &mut Ui, v: &str| {
+            s.cfg.cleanup.preset = v.to_string();
+            s.commit();
+        })),
+    );
+    for (key, t, d, on, f) in rules {
+        style = style.child(rule()).child(setting(key, t, d, switch(&format!("sw-{key}"), on, t, move |s: &mut Ui| {
+            f(s);
+            s.commit();
+        })));
+    }
+    style = style.child(rule()).child(
+        col().px(22.0).py(14.0).gap(8.0).child(text("Extra instructions for the cleanup model").font(body()).color(ink())).child(
+            well().w_full().min_h(64.0).padding(12.0).child(
+                text_input(&s.custom, TextStyle::new(13.0, 400.0))
+                    .key("custom")
+                    .w_full()
+                    .color(ink())
+                    .placeholder(if s.cfg.cleanup.custom.is_empty() { "e.g. Always write “OK” as “okay”.".to_string() } else { s.cfg.cleanup.custom.clone() }, faint())
+                    .on_edit(|s: &mut Ui| &mut s.custom)
+                    .on_submit(|s: &mut Ui, tx| {
+                        s.cfg.cleanup.custom = s.custom.text.trim().to_string();
+                        s.commit();
+                        s.toast("Cleanup instructions saved", true, tx);
+                    }),
+            ),
+        ),
+    );
+
+    // Words
+    let mut cloud = panel(s, cx, "cloud", light).w_full().min_h(200.0).padding(28.0).gap(12.0);
+    let mut chips = row().gap(12.0).flex_wrap();
+    for (i, w) in s.cfg.words.iter().enumerate() {
+        let depth = (i * 7) % 3;
+        let mut chip = row()
+            .key(format!("word-{}", w.word))
+            .h(34.0)
+            .pl(14.0)
+            .pr(6.0)
+            .gap(8.0)
+            .items_center()
+            .radius(11.0)
+            .fill(c("#141417").alpha(0.8))
+            .border(1.0, white(0.08))
+            .shadow([6.0, 14.0, 24.0][depth], [14.0, 26.0, 40.0][depth], black([0.55, 0.65, 0.75][depth]))
+            .mt([0.0, 10.0, 4.0][depth])
+            .transition(rune::Transition::scale(0.8))
+            .child(text(w.word.clone()).font(TextStyle::new(13.5, 400.0)).color(ink()));
+        if !w.aliases.is_empty() {
+            chip = chip.child(text(w.aliases.join(", ")).font(mono(11.0)).color(ink3()));
+        }
+        let ww = w.word.clone();
+        chip = chip.child(
+            row().key(format!("rm-{}", w.word)).role("button").label(format!("Remove {}", w.word)).size(22.0, 22.0).center().radius(6.0).hover(white(0.08)).on_press(move |s: &mut Ui| {
+                let Some(i) = s.cfg.words.iter().position(|x| x.word == ww) else { return };
+                let gone = s.cfg.words.remove(i);
+                s.commit();
+                s.toast_undo(format!("“{}” removed from your words", gone.word), move |s| {
+                    s.cfg.words.insert(i.min(s.cfg.words.len()), gone.clone());
+                    s.commit();
+                });
+            }).child(text("×").font(TextStyle::new(14.0, 400.0)).color(ink3())),
+        );
+        chips = chips.child(chip);
+    }
+    if s.cfg.words.is_empty() {
+        chips = chips.child(text("No words yet. Add names and jargon it keeps getting wrong.").font(body()).color(ink3()));
+    }
+    cloud = cloud.child(chips);
+    if !s.suggestions.is_empty() {
+        let mut sug = row().gap(8.0).flex_wrap().items_center().child(text("Suggested from your dictations").font(small()).color(ink3()).mr(6.0));
+        for (w, n) in &s.suggestions {
+            let (add, skip) = (w.clone(), w.clone());
+            sug = sug.child(
+                row()
+                    .key(format!("sug-{w}"))
+                    .h(30.0)
+                    .pl(12.0)
+                    .pr(4.0)
+                    .gap(6.0)
+                    .items_center()
+                    .radius(10.0)
+                    .border(1.0, warm().alpha(0.25))
+                    .fill(warm().alpha(0.05))
+                    .child(text(w.clone()).font(TextStyle::new(13.0, 400.0)).color(warm()))
+                    .child(text(format!("×{n}")).font(mono(10.5)).color(faint()))
+                    .child(row().key(format!("sug-add-{w}")).role("button").label(format!("Add {w}")).h(22.0).px(8.0).center().radius(6.0).fill(warm().alpha(0.15)).hover(warm().alpha(0.25)).on_press(move |s: &mut Ui| {
+                        s.cfg.words.push(Word { word: add.clone(), aliases: Vec::new() });
+                        s.commit();
+                        s.suggestions = crate::learn::suggestions(&s.cfg);
+                    }).child(text("Add").font(TextStyle::new(11.5, 500.0)).color(warm())))
+                    .child(row().key(format!("sug-skip-{w}")).role("button").label(format!("Dismiss {w}")).size(22.0, 22.0).center().radius(6.0).hover(white(0.08)).on_press(move |s: &mut Ui| {
+                        s.cfg.dismissed_words.push(skip.clone());
+                        s.commit();
+                        s.suggestions = crate::learn::suggestions(&s.cfg);
+                    }).child(text("×").font(TextStyle::new(13.0, 400.0)).color(ink3()))),
+            );
+        }
+        cloud = cloud.child(rule()).child(sug);
+    }
+    cloud = cloud.child(row().justify_end().child(button("from-projects", "Suggest names from my projects", |s: &mut Ui, tx| {
+        let n = crate::learn::from_projects(&s.cfg.project_dirs);
+        s.suggestions = crate::learn::suggestions(&s.cfg);
+        s.toast(format!("Found {n} project names in {}", s.cfg.project_dirs.join(", ")), true, tx);
+    })));
+
+    let add = row()
+        .gap(12.0)
+        .items_end()
+        .flex_wrap()
+        .child(
+            col().grow(1.0).min_w(200.0).gap(8.0).child(text("Word").font(small()).color(c("#8F8F97"))).child(
+                well().h(44.0).px(14.0).center_y().child(text_input(&s.word, TextStyle::new(14.0, 400.0)).key("word-in").w_full().single_line().color(ink()).placeholder("EchoScribe", faint()).on_edit(|s: &mut Ui| &mut s.word).on_submit(add_word)),
+            ),
+        )
+        .child(
+            col().grow(2.0).min_w(260.0).gap(8.0).child(text("Sounds like (optional, comma separated)").font(small()).color(c("#8F8F97"))).child(
+                well().h(44.0).px(14.0).center_y().child(text_input(&s.alias, TextStyle::new(14.0, 400.0)).key("alias-in").w_full().single_line().color(ink()).placeholder("echo scribe, eko scribe", faint()).on_edit(|s: &mut Ui| &mut s.alias).on_submit(add_word)),
+            ),
+        )
+        .child(button_primary("add-word", "Add word", add_word));
+
+    let fz = s.cfg.fuzzy;
+    let fuzzy = row()
+        .gap(14.0)
+        .items_center()
+        .child(text("Match close words at").font(TextStyle::new(12.5, 400.0)).color(c("#8F8F97")))
+        .child(slider("fuzzy", (fz as f32 - 60.0) / 38.0, 180.0, |s: &mut Ui, t| {
+            let v = (60.0 + t * 38.0).round() as u8;
+            if v != s.cfg.fuzzy {
+                s.cfg.fuzzy = v;
+                s.commit();
+            }
+        }))
+        .child(text(format!("{fz}%")).font(mono(13.0)).color(ink()).w(40.0));
+
+    let preview = match s.history.first() {
+        Some(e) => row()
+            .gap(24.0)
+            .flex_wrap()
+            .child(panel(s, cx, "heard", light).grow(1.0).min_w(300.0).padding(20.0).gap(10.0).child(label(&format!("Heard · {}", short(&e.model)))).child(text(e.raw.clone()).font(TextStyle::new(15.0, 400.0).lh(25.0)).color(c("#8F8F97")).wrap()))
+            .child(
+                panel(s, cx, "typed", light)
+                    .grow(1.0)
+                    .min_w(300.0)
+                    .padding(20.0)
+                    .gap(10.0)
+                    .child(label(&format!("Typed · {}", short(&e.cleanup))))
+                    .child(text(e.text.clone()).font(TextStyle::new(15.0, 400.0).lh(25.0)).color(ink()).wrap())
+                    .child(text(if e.fixes.is_empty() { "No dictionary matches".to_string() } else { e.fixes.join(" · ") }).font(mono(11.5)).color(warm().alpha(0.8)).wrap()),
+            ),
+        None => text("Your last dictation will show here, heard vs typed.").font(body()).color(ink3()),
+    };
+
+    col()
+        .gap(48.0)
+        .child(title("04 · Cleanup & words", "Say it messy. Get it clean.", "One cleanup engine polishes the transcript from every model the same way. Your words make sure names come out right."))
+        .child(col().gap(16.0).child(row().gap(14.0).items_center().child(label("Cleanup engine")).child(text("the raised one is running").font(small()).color(faint()))).child(carts))
+        .child(row().gap(24.0).flex_wrap().items_start().child(after).child(style))
+        .child(
+            col()
+                .gap(18.0)
+                .child(row().justify_between().items_end().flex_wrap().gap(16.0).child(col().gap(8.0).child(label(&format!("Your words · {}", s.cfg.words.len()))).child(text("Names it should never get wrong.").font(display(28.0)).color(ink()))).child(fuzzy))
+                .child(cloud)
+                .child(add)
+                .child(preview),
+        )
+}
+
+fn add_word(s: &mut Ui, tx: &mut Tx) {
+    let w = s.word.text.trim().to_string();
+    if w.is_empty() {
+        return;
+    }
+    let aliases: Vec<String> = s.alias.text.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+    s.cfg.words.retain(|x| x.word != w);
+    s.cfg.words.push(Word { word: w.clone(), aliases });
+    s.word.clear();
+    s.alias.clear();
+    s.commit();
+    s.toast(format!("Added “{w}”"), true, tx);
+}
+
+// ---------------------------------------------------------------- Hotkeys
+
+pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let fkeys = ["Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11"];
+    let bottom: [(&str, f32); 7] = [("Ctrl", 1.3), ("Super", 1.0), ("Alt", 1.1), ("Space", 5.2), ("Right Alt", 1.1), ("Menu", 1.0), ("Right Ctrl", 1.3)];
+    let bound = |k: &str| matches!(k, "Right Ctrl" | "F9" | "Right Alt");
+    let mut top_row = row().gap(10.0).w_full();
+    for k in fkeys {
+        top_row = top_row.child(keycap(k, false, bound(k)).grow(1.0).h(44.0));
+    }
+    let mut bot_row = row().gap(10.0).w_full().mt(18.0);
+    for (k, w) in bottom {
+        let down = k == "Right Ctrl" && (s.held_key || s.listening());
+        let mut cap = keycap(k, down, bound(k)).grow(w).h(64.0).items_end().justify_start().pb(10.0);
+        if k == "Right Ctrl" {
+            cap = cap.key("rctrl").role("button").label("Hold to dictate").on_press(|s: &mut Ui| {
+                if s.listening() { s.send(Cmd::Stop) } else { s.send(Cmd::Start { model: None, slot: None }) }
+            });
+        }
+        bot_row = bot_row.child(cap);
+    }
+    let board = panel(s, cx, "board", light).w_full().padding(28.0).child(top_row).child(bot_row).child(
+        row().mt(16.0).justify_between().child(text(if s.listening() { "Listening… press Right Ctrl here again to send" } else { "Bound keys glow from underneath. Click Right Ctrl here to try a dictation; Right Alt is command mode." }).font(mono(11.5)).color(ink3())).child(text("Letters for chords sit on the main block").font(mono(11.5)).color(ink3())),
+    );
+
+    let acts: [(&str, &str, &str, &[&str]); 19] = [
+        ("a-hold", "Dictate", "Hold to talk, release to send", &["Right Ctrl"]),
+        ("a-lock", "Hands-free", "Double-tap, talk as long as you like, tap again to send", &["Right Ctrl", "Right Ctrl"]),
+        ("a-cmd", "Command mode", "Hold with text selected and say what to change; with nothing selected, it writes", &["Right Alt"]),
+        ("a-pal", "Actions palette", "Transform the selection without speaking", &["Super", "Ctrl", "Space"]),
+        ("a-persona", "Next personality", "Cycles By app → each personality", &["Super", "Ctrl", "P"]),
+        ("a-undo", "Undo last dictation", "Deletes what EchoScribe just typed", &["Super", "Ctrl", "Z"]),
+        ("a-retry", "Retry failed dictation", "Sends the kept audio again", &["Super", "Ctrl", "R"]),
+        ("a-note", "Dictate a note", "Into the scratchpad in Notes; nothing is typed", &["Super", "Ctrl", "N"]),
+        ("a-long", "Long-form recording", "Meetings and thinking out loud; tap again to stop, summary after", &["Super", "Ctrl", "L"]),
+        ("a-speak", "Read selection aloud", "Sarvam's voice reads what you selected", &["Super", "Ctrl", "S"]),
+        ("a-incog", "Incognito", "Nothing is kept or learned until you turn it off", &["Super", "Ctrl", "I"]),
+        ("a-pause", "Pause and resume", "Stops listening for an interruption; the recording carries on after", &["Super", "Ctrl", "."]),
+        ("a-paste", "Paste last dictation", "Types it again where the cursor is now", &["Super", "Ctrl", "V"]),
+        ("a-uclean", "Undo cleanup", "Swaps the last dictation for exactly what was heard", &["Super", "Ctrl", "U"]),
+        ("a-hing", "Hinglish on or off", "Indic model, Latin script, whatever the app", &["Super", "Ctrl", "H"]),
+        ("a-code", "Code mode", "Editors and terminals → everywhere → off", &["Super", "Ctrl", "C"]),
+        ("a-f9", "Dictate with the F9 model", "Tap to start, tap to send", &["F9"]),
+        ("a-indic", "Dictate with the Indic model", "Tap to start, tap to send", &["Super", "Ctrl", "X"]),
+        ("a-cancel", "Cancel", "Drops the recording; nothing is typed", &["Esc"]),
+    ];
+    let mut list = panel(s, cx, "actions", light).grow(1.5).min_w(480.0).py(8.0).child(row().px(22.0).py(12.0).child(label("Actions")));
+    for (key, t, d, keys) in acts {
+        let mut caps = row().gap(4.0);
+        for k in keys {
+            caps = caps.child(keycap(k, false, false));
+        }
+        list = list.child(rule()).child(setting(key, t, d, caps));
+    }
+
+    let min = s.cfg.min_ms;
+    let cap = s.cfg.max_seconds;
+    let feel = panel(s, cx, "feel", light)
+        .grow(1.0)
+        .min_w(340.0)
+        .padding(22.0)
+        .gap(20.0)
+        .child(label("Feel"))
+        .child(col().gap(12.0).child(row().justify_between().child(text("Ignore taps under").font(body()).color(ink())).child(text(format!("{min} ms")).font(mono(12.5)).color(ink()))).child(slider("min-ms", (min as f32 - 100.0) / 900.0, 300.0, |s: &mut Ui, t| {
+            let v = ((100.0 + t * 900.0) / 50.0).round() as u32 * 50;
+            if v != s.cfg.min_ms {
+                s.cfg.min_ms = v;
+                s.commit();
+            }
+        })))
+        .child(col().gap(12.0).child(row().justify_between().child(text("Longest recording").font(body()).color(ink())).child(text(format!("{}:{:02}", cap / 60, cap % 60)).font(mono(12.5)).color(ink()))).child(slider("max-s", (cap as f32 - 30.0) / 570.0, 300.0, |s: &mut Ui, t| {
+            let v = ((30.0 + t * 570.0) / 30.0).round() as u32 * 30;
+            if v != s.cfg.max_seconds {
+                s.cfg.max_seconds = v;
+                s.commit();
+            }
+        })))
+        .child(text("At the limit it transcribes what it has. Nothing is dropped.").font(small()).color(ink3()).wrap());
+
+    let bindings = col()
+        .gap(12.0)
+        .child(row().justify_between().items_center().flex_wrap().gap(12.0).child(col().gap(4.0).child(label("Hyprland")).child(text(format!("Writes {}. Include it from bindings.lua; your own binds for these keys should be removed.", hypr::path().display())).font(small()).color(c("#8F8F97")).wrap().max_w(720.0))).child(button_primary("write-hypr", "Write bindings file", |s: &mut Ui, tx| match hypr::write() {
+            Ok(p) => s.toast(format!("Wrote {}", p.display()), true, tx),
+            Err(e) => s.toast(format!("Couldn't write: {e}"), false, tx),
+        })))
+        .child(well().w_full().padding(16.0).child(text(hypr::render()).font(mono(11.5).lh(19.0)).color(c("#8F8F97")).selectable(true)))
+        .child(col().gap(4.0).pt(8.0).child(label("Window rules")).child(text("Add these to your Hyprland config so the actions palette floats in the centre and the overlay gets real glass.").font(small()).color(c("#8F8F97")).wrap()))
+        .child(well().w_full().padding(16.0).child(text(hypr::RULES).font(mono(11.5).lh(19.0)).color(c("#8F8F97")).selectable(true)));
+
+    col().gap(44.0).child(title("05 · Hotkeys", "Keys that listen.", "Bound keys glow from underneath. EchoScribe writes the Hyprland bindings for you.")).child(board).child(row().gap(24.0).flex_wrap().items_start().child(list).child(feel)).child(bindings)
+}
+
+// ---------------------------------------------------------------- Overlay settings
+
+pub fn overlay_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let o = &s.cfg.overlay;
+    let preview_phase = match s.phase.clone() {
+        Phase::Idle => Phase::Listening { model: s.cfg.model.clone(), near_cap: false, mode: crate::engine::Mode::Dictate, app: "Slack".into(), persona: "Casual chat".into(), locked: false, paused: false, code: false, phone: false },
+        p => p,
+    };
+    let fake = super::overlay::OverlayState { phase: preview_phase, levels: if s.listening() { s.levels[s.levels.len() - 22..].to_vec() } else { (0..22).map(|i| ((i as f32 * 0.9).sin() * (i as f32 * 0.37).cos()).abs() * 0.85 + 0.08).collect() }, secs: if s.listening() { 4.0 } else { 12.0 }, prefs: s.cfg.overlay.clone(), shown: true, live: String::new(), landed_at: None };
+    let mut stage_box = well().key("ov-preview").w_full().h(240.0).radius(20.0).clip_rounded(20.0);
+    for (i, w) in [60.0, 82.0, 45.0, 70.0, 90.0, 38.0, 66.0].iter().enumerate() {
+        stage_box = stage_box.child(el().h(7.0).w(w * 5.0).radius(3.0).fill(c(if i % 3 == 0 { "#2E2E34" } else { "#1E1E22" })).absolute(60.0, 34.0 + i as f32 * 18.0));
+    }
+    let preview = stage_box.child(super::overlay::view_inner(&fake).pin(Some(0.0), if o.position == "Top" { Some(0.0) } else { None }, Some(0.0), if o.position == "Top" { None } else { Some(0.0) }));
+
+    let segs = panel(s, cx, "ov-shape", light)
+        .grow(1.0)
+        .min_w(380.0)
+        .py(8.0)
+        .child(row().px(22.0).py(12.0).child(label("Shape")))
+        .child(rule())
+        .child(setting("ov-pos", "Position", "Edge of the screen", seg("pos", &["Bottom", "Top"], &o.position, |s: &mut Ui, v: &str| {
+            s.cfg.overlay.position = v.into();
+            s.commit();
+            s.push_overlay_prefs();
+        })))
+        .child(rule())
+        .child(setting("ov-size", "Size", "Capsule height", seg("size", &["Compact", "Regular", "Large"], &o.size, |s: &mut Ui, v: &str| {
+            s.cfg.overlay.size = v.into();
+            s.commit();
+            s.push_overlay_prefs();
+        })))
+        .child(rule())
+        .child(setting("ov-wave", "Waveform", "What moves while you speak", seg("wave", &["Bars", "Line", "Dot only"], &o.wave, |s: &mut Ui, v: &str| {
+            s.cfg.overlay.wave = v.into();
+            s.commit();
+            s.push_overlay_prefs();
+        })))
+        .child(rule())
+        .child(setting("ov-result", "Show the result", "Widen to show the first words after typing", switch("sw-result", o.show_result, "Show the result", |s: &mut Ui| {
+            s.cfg.overlay.show_result ^= true;
+            s.commit();
+            s.push_overlay_prefs();
+        })))
+        .child(rule())
+        .child(setting("ov-dot", "Resting dot", "Keep a small dot on screen when idle", switch("sw-dot", o.resting_dot, "Resting dot", |s: &mut Ui| {
+            s.cfg.overlay.resting_dot ^= true;
+            s.commit();
+            s.push_overlay_prefs();
+        })));
+    let fun = panel(s, cx, "ov-fun", light)
+        .grow(1.0)
+        .min_w(380.0)
+        .py(8.0)
+        .child(row().px(22.0).py(12.0).child(label("Fun mode")))
+        .child(rule())
+        .child(setting("ov-fire", "Fire while listening", "Flame height follows your voice", switch("sw-fire", o.fire, "Fire while listening", |s: &mut Ui| {
+            s.cfg.overlay.fire ^= true;
+            s.commit();
+            s.push_overlay_prefs();
+        })))
+        .child(rule())
+        .child(setting("ov-spark", "Spark edge while working", "A charged edge instead of the light sweep", switch("sw-spark", o.spark, "Spark edge", |s: &mut Ui| {
+            s.cfg.overlay.spark ^= true;
+            s.commit();
+            s.push_overlay_prefs();
+        })))
+        .child(rule())
+        .child(text("Hyprland blurs what's behind the capsule with: layerrule = blur, echoscribe-overlay").font(mono(11.5)).color(ink3()).px(22.0).py(12.0).wrap());
+    col().gap(40.0).child(title("06 · Overlay", "The light you see while you speak.", "A glass capsule at the edge of the screen that glows onto whatever is behind it. It never takes focus.")).child(preview).child(row().gap(24.0).flex_wrap().items_start().child(segs).child(fun))
+}
+
+pub fn import_legacy(s: &mut Ui, tx: &mut Tx) {
+    let mut errs = Vec::new();
+    for (p, k) in s.legacy.keys.clone() {
+        match secrets::set(&p, &k) {
+            Ok(()) => {
+                if let Some(f) = s.keys.get_mut(p.as_str()) {
+                    f.masked = Some(secrets::mask(&k));
+                    f.state = KeyState::Saved;
+                }
+            }
+            Err(e) => errs.push(e),
+        }
+    }
+    if !errs.is_empty() {
+        s.toast(errs.join("; "), false, tx);
+        return;
+    }
+    if s.legacy.provider.as_deref() == Some("sarvam") {
+        s.cfg.model = "sarvam/saaras:v4".into();
+    } else if let Some(m) = &s.legacy.deepgram_model {
+        s.cfg.model = format!("deepgram/{m}");
+    }
+    if let Some(h) = s.legacy.hinglish {
+        s.cfg.cleanup.rules.hinglish = h;
+    }
+    if let Some(m) = s.legacy.max_seconds {
+        s.cfg.max_seconds = m;
+    }
+    s.cfg.imported_legacy = true;
+    s.commit();
+    if let Err(e) = crate::config::scrub_legacy_keys() {
+        s.toast(format!("Keys stored, but config.env could not be blanked: {e}"), false, tx);
+    }
+    s.onboard_done = true;
+    for p in secrets::PROVIDERS {
+        if secrets::has(p) {
+            s.verify_key(p);
+        }
+    }
+}
