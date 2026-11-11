@@ -1,5 +1,5 @@
-//! The settings window: one dark stage under a light that follows the cursor (and moves into
-//! the orb while you speak), a floating glass dock, and eight pages.
+//! The window: a rail of pages on the left, a slim bar of quick switches, and the page itself
+//! on one dark stage.
 
 pub mod kit;
 pub mod overlay;
@@ -544,66 +544,208 @@ pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx) -> bool {
 
 fn on_move(s: &mut Ui, p: PointerPress) {
     s.light = [p.x, p.y];
-    s.light_live.set([p.x - 700.0, p.y - 700.0]);
+    s.light_live.set([p.x - 450.0 - RAIL - 20.0, p.y - 450.0 - 10.0]);
+    s.last_move = std::time::Instant::now();
 }
 
-/// The light the stage is lit by: the cursor, or the orb while listening on Home.
-pub fn light_at(s: &Ui, cx: &Cx<Ui>) -> [f32; 2] {
-    if s.listening() && s.page == Page::Home {
-        if let Some(r) = cx.window_layout("orb") {
-            return [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0];
-        }
-    }
+/// Kept for pages that still ask where the light is.
+pub fn light_at(s: &Ui, _cx: &Cx<Ui>) -> [f32; 2] {
     s.light
 }
 
-fn header(s: &Ui) -> El {
-    let (dot, status) = match &s.phase {
+const RAIL: f32 = 216.0;
+
+fn status_of(s: &Ui) -> (Option<Color>, String) {
+    match &s.phase {
         Phase::Listening { .. } => (Some(ember()), "Listening".to_string()),
-        Phase::Transcribing { .. } => (Some(c("#E6EEFF")), "Transcribing".to_string()),
-        Phase::Cleaning { .. } => (Some(c("#E6E1FF")), "Cleaning up".to_string()),
-        Phase::Working { title, .. } => (Some(c("#E6E1FF")), title.clone()),
+        Phase::Transcribing { .. } => (Some(volt()), "Transcribing".to_string()),
+        Phase::Cleaning { .. } => (Some(volt()), "Cleaning up".to_string()),
+        Phase::Working { title, .. } => (Some(violet()), title.clone()),
         Phase::Notice(n) => (Some(warm()), n.clone()),
         Phase::Error(e) => (Some(bad()), e.clone()),
         _ if !s.cfg.enabled => (None, "Dictation is off".to_string()),
-        _ => (Some(ok()), "Ready · hold Right Ctrl".to_string()),
+        _ => (Some(ok()), "Ready".to_string()),
+    }
+}
+
+/// The left rail: the mark, the pages (everyday first, then set-up-once), and what the app is
+/// doing right now.
+fn rail(s: &Ui) -> El {
+    // The rail is a fader: plain names, and one bead of liquid chrome that slides down a thin
+    // track to the page you're on.
+    const ROW: f32 = 36.0;
+    const HEAD: f32 = 30.0;
+    const BREAK: f32 = 18.0;
+    let at = PAGES.iter().position(|(p, _)| *p == s.page || (*p == Page::Settings && s.page == Page::Advanced)).unwrap_or(0);
+    let y_of = |i: usize| HEAD + i as f32 * ROW + if i >= DAILY { BREAK + HEAD } else { 0.0 };
+    let item = |i: usize, p: Page, name: &'static str| {
+        let on = i == at;
+        row()
+            .key(format!("dock-{name}"))
+            .role("tab")
+            .label(name)
+            .checked(on)
+            .w_full()
+            .h(ROW)
+            .pl(34.0)
+            .pr(10.0)
+            .items_center()
+            .radius(ROW / 2.0)
+            .hover(white(0.04))
+            .press_scale(0.97)
+            .on_press(move |s: &mut Ui| go(s, p))
+            .child(text(name).font(rune::TextStyle::new(14.0, if on { 600.0 } else { 450.0 }).tracking(-0.1)).color(if on { ink() } else { ink3() }).grow(1.0))
+            .child(text(format!("{}", (i + 1) % 10)).font(mono(10.5)).color(if on { ember() } else { c("#3E3D45") }))
     };
-    row()
-        .key("header")
+    let head = |t: &str| row().h(HEAD).pl(34.0).items_center().child(label(t));
+    let total = y_of(PAGES.len() - 1) + ROW;
+    let mut nav = col().key("dock").role("tablist").w_full().focus_group();
+    // The track, lit from the top down to the bead.
+    nav = nav
+        .child(el().w(2.0).h(total - HEAD - 12.0).radius(1.0).fill(white(0.06)).absolute(14.0, HEAD + 6.0).inert())
+        .child(el().key("fader-lit").w(2.0).h(y_of(at) + ROW / 2.0 - HEAD - 6.0).radius(1.0).fill(ember()).linear_gradient(0.0, [(0.0, ember()), (1.0, ember().alpha(0.0))]).absolute(14.0, HEAD + 6.0).motion(MORPH).inert())
+        .child(
+            el().key("fader-bead")
+                .size(18.0, 18.0)
+                .radius(9.0)
+                .fill(c("#C9CACF"))
+                .box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 18.0, spread: 0.0, color: ember().alpha(0.75), inset: false })
+                .box_shadow(rune::Shadow { x: 0.0, y: 3.0, blur: 6.0, spread: 0.0, color: black(0.6), inset: false })
+                .absolute(6.0, y_of(at) + (ROW - 18.0) / 2.0)
+                .motion(Spring::new(0.45, 0.32))
+                .inert()
+                .child(fx_layer(fx::METAL, [0.0, 0.0, 0.0, 0.0]).radius(9.0)),
+        );
+    nav = nav.child(head("Every day"));
+    for (i, (p, name)) in PAGES.into_iter().enumerate() {
+        if i == DAILY {
+            nav = nav.child(head("Set up once").mt(BREAK));
+        }
+        nav = nav.child(item(i, p, name));
+    }
+
+    let state = row().key("rail-state").w_full().h(40.0).px(10.0).gap(8.0).items_center().child(keycap("Right Ctrl", s.listening(), true).h(26.0)).child(text(if s.listening() { "release to send" } else { "hold to talk" }).font(small()).color(ink3()));
+    let find = row()
+        .key("find")
+        .role("button")
+        .label("Find anything (Ctrl K)")
         .w_full()
-        .px(32.0)
-        .py(22.0)
-        .gap(16.0)
+        .h(36.0)
+        .px(12.0)
+        .gap(9.0)
         .items_center()
+        .radius(18.0)
+        .fill(c("#0D0D10"))
+        .border(1.0, white(0.06))
+        .hover(white(0.04))
+        .press_scale(0.97)
+        .on_press(|s: &mut Ui| {
+            s.jump_open = true;
+            s.jump_q.clear();
+            s.jump_sel = 0;
+        })
+        .child(el().size(10.0, 10.0).radius(5.0).border(1.5, ink3()))
+        .child(text("Find anything").font(small()).color(ink3()).grow(1.0))
+        .child(text("Ctrl K").font(mono(10.5)).color(faint()));
+
+    col()
+        .key("rail")
+        .w(RAIL)
+        .h_full()
+        .px(6.0)
+        .pt(12.0)
+        .pb(4.0)
+        .gap(18.0)
         .child(
             row()
                 .key("brand")
-                .gap(10.0)
+                .h(40.0)
+                .pl(4.0)
+                .gap(11.0)
                 .items_center()
-                .grow(1.0)
-                .on_press(|s: &mut Ui| s.page = Page::Home)
-                .child(brand::lockup(20.0)),
+                .on_press(|s: &mut Ui| go(s, Page::Home))
+                .child(
+                    // The badge: the mark on dark glass, in a rim of chrome, with an ember under it.
+                    row()
+                        .size(36.0, 36.0)
+                        .center()
+                        .radius(11.0)
+                        .fill(c("#121215"))
+                        .radial_gradient([0.5, 1.1], 26.0, [(0.0, ember().alpha(0.55)), (1.0, Color::TRANSPARENT)])
+                        .box_shadow(rune::Shadow { x: 0.0, y: 6.0, blur: 18.0, spread: 0.0, color: ember().alpha(0.28), inset: false })
+                        .child(fx_layer(fx::METAL, [0.0, 2.0, 0.0, 0.0]).radius(11.0))
+                        .child(brand::mark(22.0, c("#FFF4EA"), true)),
+                )
+                .child(text("EchoScribe").font(rune::TextStyle::new(16.0, 650.0).tracking(-0.3)).color(ink())),
         )
-        .child({
-            let pinned = s.cfg.persona_mode != "auto";
-            let name = if pinned { s.cfg.persona(&s.cfg.persona_mode).name } else { "Voice by app".to_string() };
-            row()
-                .key("persona-chip")
-                .role("button")
-                .label("Cycle personality")
-                .h(30.0)
-                .px(12.0)
-                .gap(8.0)
-                .items_center()
-                .radius(15.0)
-                .fill(white(0.04))
-                .border(1.0, if pinned { warm().alpha(0.3) } else { white(0.08) })
-                .hover(white(0.07))
-                .press_scale(0.96)
-                .on_press(|s: &mut Ui| s.send(Cmd::Persona("next".into())))
-                .child(el().size(6.0, 6.0).radius(3.0).fill(if pinned { warm() } else { ink3() }))
-                .child(text(name).font(small()).color(ink2()))
+        .child(find)
+        .child(col().w_full().grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(nav))
+        .child(state)
+}
+
+/// A small pill in the top bar for a quick switch; lit when on.
+fn mode_chip(key: &str, name: &str, on: bool, label_text: &str, f: fn(&mut Ui)) -> El {
+    row()
+        .key(key.to_string())
+        .role("switch")
+        .label(label_text.to_string())
+        .checked(on)
+        .h(30.0)
+        .px(12.0)
+        .gap(7.0)
+        .items_center()
+        .radius(15.0)
+        .fill(if on { ember().alpha(0.14) } else { Color::TRANSPARENT })
+        .border(1.0, if on { ember().alpha(0.45) } else { Color::TRANSPARENT })
+        .hover(white(0.06))
+        .press_scale(0.96)
+        .on_press(move |s: &mut Ui| {
+            f(s);
+            // The engine saves the switch; read it back a moment later.
+            s.background(|| std::thread::sleep(std::time::Duration::from_millis(150)), |s, _| s.reload());
         })
+        .child(el().size(6.0, 6.0).radius(3.0).fill(if on { ember() } else { faint() }))
+        .child(text(name.to_string()).font(rune::TextStyle::new(12.0, 500.0)).color(if on { ink() } else { ink2() }))
+}
+
+/// What colour of light a page lives in.
+fn page_light(p: Page) -> (f32, Color) {
+    match p {
+        Page::Home | Page::Overlay | Page::Providers => (fx::EMBER, ember()),
+        Page::Style => (fx::VIOLET, violet()),
+        Page::Cleanup => (fx::MINT, ok()),
+        Page::History | Page::Models => (fx::VOLT, volt()),
+        _ => (fx::CREAM, amber()),
+    }
+}
+
+/// The console: a capsule of glass floating over the page. On the left, what the app is doing
+/// and a meter that moves with your voice; on the right, the three switches you flip mid-day.
+fn topbar(s: &Ui) -> El {
+    let name = PAGES.iter().find(|(p, _)| *p == s.page).map(|(_, n)| *n).unwrap_or("Advanced");
+    let pinned = s.cfg.persona_mode != "auto";
+    let voice = if pinned { s.cfg.persona(&s.cfg.persona_mode).name } else { "Voice by app".to_string() };
+    let (dot, status) = status_of(s);
+    let listening = s.listening();
+    let mut meter = row().key("meter").h(18.0).gap(2.0).items_center();
+    for l in s.levels.iter().rev().take(14).rev() {
+        meter = meter.child(el().w(2.0).h(3.0 + if listening { l * 15.0 } else { 0.0 }).radius(1.0).fill(if listening { ember() } else { white(0.16) }).motion(Spring::new(0.12, 0.0)));
+    }
+    // One quiet line: what the app is doing and a meter on the left, the three mid-day
+    // switches on the right. No box, so the page's headline is the only header.
+    row()
+        .key("header")
+        .w_full()
+        .h(56.0)
+        .pl(36.0)
+        .pr(28.0)
+        .gap(10.0)
+        .items_center()
+        .child(led(dot))
+        .child(text(status).font(rune::TextStyle::new(12.5, 600.0)).color(ink()).max_lines(1).max_w(360.0))
+        .child(meter)
+        .child(text(name).font(small()).color(faint()).grow(1.0).ml(6.0))
+        .child(mode_chip("persona-chip", &voice, pinned, "Cycle personality", |s: &mut Ui| s.send(Cmd::Persona("next".into()))))
         .child(mode_chip("hinglish-chip", "Hinglish", s.cfg.hinglish, "Toggle Hinglish", |s: &mut Ui| s.send(Cmd::Hinglish)))
         .child(mode_chip(
             "code-chip",
@@ -616,122 +758,33 @@ fn header(s: &Ui) -> El {
             "Cycle code mode",
             |s: &mut Ui| s.send(Cmd::Code),
         ))
-        .child(row().gap(8.0).items_center().child(led(dot)).child(text(status).font(small()).color(ink2()).max_lines(1).max_w(420.0)))
-        .child(
-            row()
-                .key("find")
-                .role("button")
-                .label("Find anything (Ctrl K)")
-                .h(30.0)
-                .px(10.0)
-                .gap(8.0)
-                .items_center()
-                .radius(9.0)
-                .border(1.0, white(0.08))
-                .hover(white(0.05))
-                .press_scale(0.96)
-                .on_press(|s: &mut Ui| {
-                    s.jump_open = true;
-                    s.jump_q.clear();
-                    s.jump_sel = 0;
-                })
-                .child(text("⌕").font(rune::TextStyle::new(13.0, 400.0)).color(ink3()))
-                .child(text("Ctrl K").font(mono(11.0)).color(ink3())),
-        )
 }
 
-/// A small pill in the header for a quick switch; lit when on.
-fn mode_chip(key: &str, name: &str, on: bool, label_text: &str, f: fn(&mut Ui)) -> El {
-    row()
-        .key(key.to_string())
-        .role("switch")
-        .label(label_text.to_string())
-        .checked(on)
-        .h(30.0)
-        .px(12.0)
-        .gap(8.0)
-        .items_center()
-        .radius(15.0)
-        .fill(if on { warm().alpha(0.08) } else { white(0.03) })
-        .border(1.0, if on { warm().alpha(0.35) } else { white(0.08) })
-        .hover(white(0.07))
-        .press_scale(0.96)
-        .on_press(move |s: &mut Ui| {
-            f(s);
-            // The engine saves the switch; read it back a moment later.
-            s.background(|| std::thread::sleep(std::time::Duration::from_millis(150)), |s, _| s.reload());
-        })
-        .child(el().size(6.0, 6.0).radius(3.0).fill(if on { warm() } else { ink3() }))
-        .child(text(name.to_string()).font(small()).color(if on { ink() } else { ink2() }))
-}
-
-/// A hairline of light under the header while anything works in the background.
+/// A hairline of light under the bar while anything works in the background.
 fn busy_bar(s: &Ui) -> El {
     let n = s.busy.load(std::sync::atomic::Ordering::Relaxed);
     let bar = el().key("busy").w_full().h(1.0);
     if n == 0 {
         return bar;
     }
-    bar.radial_gradient([0.5, 0.5], 700.0, [(0.0, warm().alpha(0.9)), (0.6, warm().alpha(0.25)), (1.0, Color::TRANSPARENT)]).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.25, 1.0))
-}
-
-fn dock(s: &Ui) -> El {
-    let mut d = row()
-        .key("dock")
-        .role("tablist")
-        .gap(4.0)
-        .padding(6.0)
-        .radius(19.0)
-        .fill(c("#161619").alpha(0.62))
-        .backdrop_blur(26.0)
-        .border(1.0, white(0.08))
-        .shadow(18.0, 50.0, black(0.75))
-        .box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: warm().alpha(0.12), inset: true })
-        .focus_group();
-    for (i, (p, name)) in PAGES.into_iter().enumerate() {
-        if i == DAILY {
-            d = d.child(el().w(1.0).h(22.0).mx(6.0).self_center().fill(white(0.12)));
-        }
-        let on = s.page == p;
-        let mut b = row()
-            .key(format!("dock-{name}"))
-            .role("tab")
-            .label(name)
-            .checked(on)
-            .h(40.0)
-            .px(14.0)
-            .center()
-            .radius(13.0)
-            .motion(SNAP)
-            .press_scale(0.94)
-            .shortcut_hint(if i < 10 { format!("Ctrl {}", (i + 1) % 10) } else { String::new() })
-            .on_press(move |s: &mut Ui| go(s, p))
-            .child(text(name).font(rune::TextStyle::new(12.5, 500.0)).color(if on { c("#0B0B0C") } else { c("#9A9AA2") }));
-        if on {
-            b = b.fill(c("#E4E6EA")).gradient(Color::WHITE, c("#CFD1D6")).shadow(3.0, 10.0, black(0.6));
-        } else {
-            b = b.hover(white(0.07));
-        }
-        d = d.child(b);
-    }
-    d
+    bar.radial_gradient([0.5, 0.5], 600.0, [(0.0, ember().alpha(0.95)), (0.6, ember().alpha(0.3)), (1.0, Color::TRANSPARENT)]).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.25, 1.0))
 }
 
 use rune::Color;
 
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
+    cue_reset();
     let light = light_at(s, cx);
-    let warmth = if s.listening() && s.page == Page::Home { 1.0 } else { 0.0 };
-    let col_light = if warmth > 0.5 { c("#FF965F") } else { warm() };
+    // A soft pool of light that follows the pointer across the stage.
     let glow = el()
         .key("light")
-        .size(1400.0, 1400.0)
+        .size(900.0, 900.0)
         .absolute(0.0, 0.0)
-        .radial_gradient([0.5, 0.5], 700.0, [(0.0, col_light.alpha(0.10 + 0.08 * warmth)), (0.32, col_light.alpha(0.04 + 0.03 * warmth)), (1.0, Color::TRANSPARENT)])
-        .live_offset(s.light_live.smooth(Spring::new(0.45, 0.0)))
+        .radial_gradient([0.5, 0.5], 450.0, [(0.0, warm().alpha(0.05)), (0.4, warm().alpha(0.018)), (1.0, Color::TRANSPARENT)])
+        .live_offset(s.light_live.smooth(Spring::new(0.5, 0.0)))
         .inert();
     let page = match s.page {
-        Page::Home => col().gap(28.0).child(extra::home_banner(s)).child(extra::setup_card(s, cx, light)).child(pages::home(s, cx, light)),
+        Page::Home => col().child(extra::home_banner(s)).child(pages::home(s, cx, light)).child(extra::setup_card(s, cx, light).mt(24.0)),
         Page::Notes => extra::notes_page(s, cx, light),
         Page::Providers => pages::providers(s, cx, light),
         Page::Models => pages::models(s, cx, light),
