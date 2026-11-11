@@ -14,16 +14,21 @@ pub fn glyph(size: f32, color: Color) -> El {
 }
 
 pub fn title(kicker: &str, headline: &str, sub: &str) -> El {
-    // Kickers were numbered in dock order; the dock order changed, so the numbers go.
+    // Kickers were numbered in dock order; the order changed, so the numbers go.
     let kicker = match kicker.split_once(" · ") {
         Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => rest,
         _ => kicker,
     };
+    let _ = kicker;
+    // Every headline ends on an ember full stop: the sentence has landed.
+    let (body_text, stop) = match headline.strip_suffix('.') {
+        Some(h) => (h, true),
+        None => (headline, false),
+    };
     col()
         .gap(10.0)
-        .child(label(kicker))
-        .child(text(headline).font(display(52.0)).color(ink()))
-        .child(text(sub).font(TextStyle::new(14.0, 400.0)).color(c("#8F8F97")).max_w(620.0).wrap())
+        .child(row().items_end().child(text(body_text).font(display(40.0)).color(ink())).child(if stop { text(".").font(display(40.0)).color(ember()) } else { el() }))
+        .child(text(sub).font(TextStyle::new(14.5, 400.0).lh(22.0)).color(ink2()).max_w(600.0).wrap())
 }
 
 fn panel(s: &Ui, cx: &Cx<Ui>, key: &str, light: [f32; 2]) -> El {
@@ -58,108 +63,159 @@ fn short(model: &str) -> &str {
 
 // ---------------------------------------------------------------- Home
 
-pub fn home(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
-    let listening = s.listening();
-    let orb_at = cx.window_layout("orb").map(|r| [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]).unwrap_or([600.0, 300.0]);
-    let center = super::brand::hero(s, if listening { light } else { s.light }, orb_at);
-
+pub fn home(s: &Ui, cx: &Cx<Ui>, _light: [f32; 2]) -> El {
     let (headline, sub) = match &s.phase {
-        Phase::Listening { mode: crate::engine::Mode::Command(n), .. } => ("Say what to change.".to_string(), format!("Editing {n} selected words · release Right Alt when done")),
-        Phase::Listening { mode: crate::engine::Mode::Write, .. } => ("Say what to write.".to_string(), "Nothing selected, so this writes new text · release Right Alt".to_string()),
-        Phase::Listening { locked: true, app, persona, .. } => ("Hands-free.".to_string(), format!("Into {app} as {persona} · press Right Ctrl to send")),
-        Phase::Listening { app, persona, .. } => ("Listening…".to_string(), format!("Into {app} as {persona} · release Right Ctrl to send")),
-        Phase::Transcribing { model } => ("Transcribing…".to_string(), format!("{} is listening back", short(model))),
-        Phase::Cleaning { engine, persona } => ("Cleaning up…".to_string(), format!("{} is polishing it as {persona}", short(engine))),
-        Phase::Working { title, detail } => (format!("{title}…"), detail.clone()),
+        Phase::Listening { mode: crate::engine::Mode::Command(n), .. } => ("Say what to change".to_string(), format!("Editing {n} selected words · release Right Alt when done")),
+        Phase::Listening { mode: crate::engine::Mode::Write, .. } => ("Say what to write".to_string(), "Nothing selected, so this writes new text · release Right Alt".to_string()),
+        Phase::Listening { locked: true, app, persona, .. } => ("Hands-free".to_string(), format!("Into {app} as {persona} · press Right Ctrl to send")),
+        Phase::Listening { app, persona, .. } => ("I'm listening".to_string(), format!("Into {app} as {persona} · release Right Ctrl to send")),
+        Phase::Transcribing { model } => ("Transcribing".to_string(), format!("{} is listening back", short(model))),
+        Phase::Cleaning { engine, persona } => ("Cleaning up".to_string(), format!("{} is polishing it as {persona}", short(engine))),
+        Phase::Working { title, detail } => (title.clone(), detail.clone()),
         Phase::Notice(n) => (n.clone(), "Hold Right Ctrl and speak.".to_string()),
-        Phase::Done { latency_ms, copied, .. } => (if *copied { "Copied to clipboard.".into() } else { "Typed.".into() }, format!("{:.2} s round trip", *latency_ms as f32 / 1000.0)),
-        Phase::Error(e) => ("That didn't work.".to_string(), e.clone()),
-        Phase::Idle if !s.cfg.enabled => ("Dictation is off.".to_string(), "Turn it on in Settings.".to_string()),
-        Phase::Idle => ("Hold Right Ctrl and speak.".to_string(), "Or click the orb. Move the cursor and the light follows.".to_string()),
+        Phase::Done { latency_ms, copied, .. } => (if *copied { "Copied to clipboard".into() } else { "Typed".into() }, format!("{:.2} s round trip", *latency_ms as f32 / 1000.0)),
+        Phase::Error(e) => ("That didn't work".to_string(), e.clone()),
+        Phase::Idle if !s.cfg.enabled => ("Dictation is off".to_string(), "Turn it on in Settings.".to_string()),
+        Phase::Idle => ("Hold Right Ctrl and speak".to_string(), "Or press the disc. Your words land wherever the cursor is.".to_string()),
     };
+    let hero = super::brand::hero(s, headline, sub);
 
+    // Today, said the way you'd say it: a sentence, with the numbers as the loud words.
     let today: Vec<&history::Entry> = s.history.iter().filter(|e| history::when(e.at).0 == "Today").collect();
     let words: usize = today.iter().map(|e| e.text.split_whitespace().count()).sum();
     let avg = if s.history.is_empty() { 0.0 } else { s.history.iter().take(20).map(|e| e.latency_ms as f32).sum::<f32>() / s.history.len().min(20) as f32 / 1000.0 };
-    let saved = words as f32 / 40.0 - today.iter().map(|e| e.seconds).sum::<f32>() / 60.0;
-    let readout = |k: &str, v: String, unit: &str| {
-        col().gap(2.0).child(label(k)).child(row().items_end().gap(4.0).child(text(v).font(display(28.0)).color(ink())).child(text(unit.to_string()).font(TextStyle::new(13.0, 400.0)).color(c("#8F8F97"))))
+    let saved = (words as f32 / 40.0 - today.iter().map(|e| e.seconds).sum::<f32>() / 60.0).max(0.0);
+    let mut say = row().key("say").flex_wrap().gaps(2.0, 7.0).items_end();
+    let mut put = |t: &str, loud: bool| {
+        for w in t.split_whitespace() {
+            say = std::mem::replace(&mut say, row()).child(text(w.to_string()).font(TextStyle::new(24.0, if loud { 600.0 } else { 400.0 }).tracking(-0.5).lh(36.0).features("'tnum' 1")).color(if loud { ink() } else { ink3() }));
+        }
     };
-    let stats = col().key("stats").gap(22.0).child(readout("Words today", words.to_string(), "")).child(readout("Round trip", format!("{avg:.2}"), "s")).child(readout("Time saved", format!("{:.0}", saved.max(0.0)), "min"));
-    let mut prov = col().key("prov").gap(10.0).items_end().child(label("Providers"));
+    if today.is_empty() {
+        put("Nothing said yet today. Your words usually land in", false);
+        put(&format!("{avg:.2} seconds."), true);
+    } else {
+        put("Today you said", false);
+        put(&format!("{words} words"), true);
+        put("in", false);
+        put(&format!("{} dictation{}.", today.len(), if today.len() == 1 { "" } else { "s" }), true);
+        put("They landed in", false);
+        put(&format!("{avg:.2} seconds"), true);
+        put("and saved you", false);
+        put(&format!("{saved:.0} minutes"), true);
+        put("of typing.", false);
+    }
+    // The day as a reel of tape: one length per dictation, as long as it had words.
+    let inks = [ember(), amber(), volt(), violet(), ok()];
+    let mut tape = row().key("tape").w_full().h(14.0).gap(3.0).items_center();
+    if today.is_empty() {
+        tape = tape.child(el().grow(1.0).h(2.0).radius(1.0).fill(white(0.07)));
+    }
+    for e in today.iter().rev().take(60) {
+        let n = e.text.split_whitespace().count().max(1) as f32;
+        let hue = inks[e.app.bytes().map(|b| b as usize).sum::<usize>() % inks.len()];
+        tape = tape.child(el().grow(n).min_w(3.0).h(10.0).radius(3.0).fill(hue).linear_gradient(0.0, [(0.0, hue.alpha(0.55)), (1.0, hue)]).transition(rune::Transition::scale(0.6)));
+    }
+    let day = col().gap(14.0).child(label("Today")).child(say).child(tape).child(
+        row().justify_between().child(text("first word").font(mono(10.5)).color(faint())).child(text(if today.is_empty() { "the tape starts when you speak" } else { "each length is one dictation" }).font(mono(10.5)).color(faint())).child(text("now").font(mono(10.5)).color(faint())),
+    );
+
+    // The signal chain: your voice goes in on the left and comes out as text on the right.
+    // Each stop is a ball of chrome you can press; while a sentence is in flight a bolt runs
+    // down the wire and the stop that's working turns gold.
+    let live: Option<usize> = match &s.phase {
+        Phase::Listening { .. } => Some(0),
+        Phase::Transcribing { .. } => Some(1),
+        Phase::Cleaning { .. } | Phase::Working { .. } => Some(2),
+        Phase::Done { .. } => Some(4),
+        _ => None,
+    };
+    let after = if s.cfg.cleanup.runs_after(&s.cfg.model) { "after every model" } else { "off for this model" };
+    let mic = s.mics.iter().find(|m| if s.cfg.mic.is_empty() || s.cfg.mic == "phone" { m.default } else { m.name == s.cfg.mic }).map(|m| m.label.clone()).unwrap_or_else(|| "default input".into());
+    let stops: [(&'static str, &str, String, String, Page); 5] = [
+        ("stop-mic", "You", if s.cfg.mic == "phone" { "Phone mic".into() } else { "This mic".into() }, mic, Page::Settings),
+        ("stop-asr", "Hears", short(&s.cfg.model).to_string(), providers::label(providers::provider_of(&s.cfg.model)).to_string(), Page::Models),
+        ("stop-clean", "Cleans", short(&s.cfg.cleanup.engine).to_string(), after.to_string(), Page::Cleanup),
+        ("stop-words", "Spells", format!("{} words", s.cfg.words.len()), format!("close matches at {}%", s.cfg.fuzzy), Page::Cleanup),
+        ("stop-voice", "Writes as", if s.cfg.persona_mode == "auto" { "By app".to_string() } else { s.cfg.persona(&s.cfg.persona_mode).name }, format!("{} app rules", s.cfg.rules.len()), Page::Style),
+    ];
+    let cw = cx.layout_size("chain").map(|r| r[0]).unwrap_or(980.0);
+    let inset = cw / 10.0;
+    let flying = matches!(live, Some(1) | Some(2));
+    let mut chain = row().key("chain").w_full().items_start();
+    chain = chain.child(el().pin(Some(inset), Some(21.0), Some(inset), None).h(2.0).radius(1.0).fill(white(0.08)).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, ember().alpha(0.5)), (0.5, white(0.1)), (1.0, ok().alpha(0.5))]).inert());
+    if flying {
+        chain = chain.child(rune::effect(super::fx::WIRE).effect_data([super::fx::VOLT, 0.5, 0.0, 0.0]).effect_bleed(30.0).pin(Some(inset), Some(10.0), Some(inset), None).h(24.0).inert());
+    }
+    for (i, (key, verb, v, d, page)) in stops.into_iter().enumerate() {
+        let hot = live == Some(i);
+        let ball = el()
+            .size(44.0, 44.0)
+            .radius(22.0)
+            .fill(c("#2A2B30"))
+            .box_shadow(rune::Shadow { x: 0.0, y: 8.0, blur: 18.0, spread: 0.0, color: black(0.6), inset: false })
+            .box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: if hot { 30.0 } else { 0.0 }, spread: 0.0, color: amber().alpha(if hot { 0.6 } else { 0.0 }), inset: false })
+            .motion(MORPH)
+            .child(fx_layer(super::fx::METAL, [if hot { 1.0 } else { 0.0 }, 0.0, if hot { 1.0 } else { 0.0 }, 0.0]).radius(22.0))
+            .child(row().pin(Some(8.0), Some(8.0), Some(8.0), Some(8.0)).center().radius(14.0).fill(c("#0C0C0F")).box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 3.0, spread: 0.0, color: black(0.8), inset: true }).child(text(format!("{}", i + 1)).font(TextStyle::new(12.0, 600.0).mono()).color(if hot { amber() } else { ink2() })));
+        chain = chain.child(
+            col()
+                .key(key)
+                .role("button")
+                .label(verb)
+                .grow(1.0)
+                .min_w(0.0)
+                .items_center()
+                .gap(4.0)
+                .press_scale(0.95)
+                .on_press(move |s: &mut Ui| super::go(s, page))
+                .child(ball)
+                .child(label(verb).mt(10.0))
+                .child(text(v).font(TextStyle::new(14.0, 600.0).tracking(-0.2)).color(ink()).max_lines(1).max_w(170.0))
+                .child(text(d).font(small()).color(ink3()).max_lines(1).max_w(170.0)),
+        );
+    }
+    let path = col().gap(18.0).child(label("How a sentence gets written")).child(chain);
+
+    // The last thing it wrote, as writing: a line of text with the cursor still on it.
+    let last = match &s.phase {
+        Phase::Done { text: t, .. } => Some(("just now".to_string(), t.clone())),
+        _ => s.history.first().map(|e| (history::when(e.at).1, e.text.clone())),
+    };
+    let (when, t) = last.unwrap_or(("never".to_string(), "Hold Right Ctrl and say a sentence. It shows up here, and wherever your cursor is.".to_string()));
+    let caret = el().w(2.0).h(22.0).radius(1.0).fill(ember()).shadow(0.0, 10.0, ember().alpha(0.8)).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.15, 1.0));
+    let written = col()
+        .key("last")
+        .grow(1.6)
+        .min_w(340.0)
+        .gap(12.0)
+        .role("button")
+        .label("Open history")
+        .on_press(|s: &mut Ui| super::go(s, Page::History))
+        .child(label(&format!("Last written · {when}")))
+        .child(row().gap(14.0).items_start().child(caret.mt(4.0)).child(text(format!("“{t}”")).font(TextStyle::new(19.0, 400.0).lh(30.0).tracking(-0.2)).color(c("#E4E3E0")).wrap().max_lines(4).grow(1.0).min_w(0.0)));
+
+    // Who's plugged in: a rack of lights.
+    let mut rack = col().key("prov").grow(1.0).min_w(240.0).gap(10.0).role("button").label("Providers").on_press(|s: &mut Ui| super::go(s, Page::Providers)).child(label("Plugged in"));
     for p in secrets::PROVIDERS {
-        let st = &s.keys[p].state;
-        let (dot, note) = match st {
+        let (dot, note) = match &s.keys[p].state {
             KeyState::Missing => (None, "no key".to_string()),
-            KeyState::Saved => (Some(ok()), "saved".to_string()),
-            KeyState::Checking => (Some(c("#BFD3FF")), "checking".to_string()),
+            KeyState::Saved => (Some(ok()), "ready".to_string()),
+            KeyState::Checking => (Some(volt()), "checking".to_string()),
             KeyState::Good(n) => (Some(ok()), n.clone()),
             KeyState::Bad(_) => (Some(bad()), "rejected".to_string()),
         };
-        prov = prov.child(row().gap(8.0).items_center().child(text(p).font(mono(12.0)).color(c("#8F8F97"))).child(led(dot)).child(text(note).font(mono(11.5)).color(ink3())));
+        rack = rack.child(row().h(20.0).gap(10.0).items_center().child(led(dot)).child(text(providers::label(p)).font(TextStyle::new(13.0, 500.0)).color(if dot.is_some() { ink() } else { faint() })).child(el().grow(1.0).h(1.0).fill(white(0.05))).child(text(note).font(mono(10.5)).color(ink3()).max_lines(1).max_w(120.0)));
     }
 
-    let mut counts: Vec<(String, usize)> = Vec::new();
-    for e in s.history.iter().take(300).filter(|e| !e.app.is_empty()) {
-        match counts.iter_mut().find(|c| c.0 == e.app) {
-            Some(c) => c.1 += 1,
-            None => counts.push((e.app.clone(), 1)),
-        }
-    }
-    counts.sort_by(|a, b| b.1.cmp(&a.1));
-    if !counts.is_empty() {
-        let total: usize = counts.iter().map(|c| c.1).sum();
-        prov = prov.child(el().h(14.0)).child(label("Where you dictate"));
-        for (app, n) in counts.iter().take(4) {
-            let frac = *n as f32 / total.max(1) as f32;
-            prov = prov.child(row().gap(10.0).items_center().child(text(app.clone()).font(mono(12.0)).color(c("#8F8F97"))).child(well().w(70.0).h(5.0).radius(3.0).child(el().h(5.0).w(70.0 * frac).radius(3.0).fill(warm().alpha(0.8)))));
-        }
-    }
-    let slab = |key: &'static str, n: &str, k: &str, v: String, d: String, page: Page| {
-        panel(s, cx, key, if listening { light } else { s.light })
-            .w(236.0)
-            .padding(18.0)
-            .gap(8.0)
-            .role("button")
-            .label(k)
-            .press_scale(0.97)
-            .on_press(move |s: &mut Ui| s.page = page)
-            .child(row().justify_between().child(label(k)).child(label(n)))
-            .child(text(v).font(TextStyle::new(17.0, 500.0).tracking(-0.3)).color(ink()).max_lines(1))
-            .child(text(d).font(small()).color(c("#8F8F97")).max_lines(1))
-    };
-    let after = if s.cfg.cleanup.runs_after(&s.cfg.model) { "After every model" } else { "Off for this model" };
-    let pipeline = row()
-        .key("pipeline")
-        .gap(28.0)
-        .self_center()
-        .flex_wrap()
-        .justify_center()
-        .child(slab("slab-asr", "01", "Transcribe", short(&s.cfg.model).to_string(), providers::label(providers::provider_of(&s.cfg.model)).to_string(), Page::Models))
-        .child(slab("slab-clean", "02", "Clean up", short(&s.cfg.cleanup.engine).to_string(), after.to_string(), Page::Cleanup))
-        .child(slab("slab-words", "03", "Words", format!("{} in dictionary", s.cfg.words.len()), format!("Close matches at {}%", s.cfg.fuzzy), Page::Cleanup))
-        .child(slab(
-            "slab-style",
-            "04",
-            "Voice",
-            if s.cfg.persona_mode == "auto" { "By app".to_string() } else { s.cfg.persona(&s.cfg.persona_mode).name },
-            format!("{} app rules · {} personalities", s.cfg.rules.len(), s.cfg.personalities.len()),
-            Page::Style,
-        ));
-
-    let last = match &s.phase {
-        Phase::Done { text: t, .. } => Some(("Just now".to_string(), t.clone())),
-        _ => s.history.first().map(|e| (format!("Last dictation · {}", history::when(e.at).1), e.text.clone())),
-    };
-    let mut body = col().key("home").w_full().gap(28.0).items_center();
-    body = body.child(row().w_full().justify_between().items_start().child(stats).child(center).child(prov));
-    body = body.child(col().gap(10.0).items_center().child(text(headline).font(display(46.0)).color(ink())).child(text(sub).font(TextStyle::new(14.0, 400.0)).color(c("#8F8F97")).max_w(640.0).max_lines(2)));
-    body = body.child(super::extra::devices_strip(s));
-    body = body.child(pipeline);
-    if let Some((k, t)) = last {
-        body = body.child(col().key("last").gap(6.0).max_w(640.0).items_center().child(label(&k)).child(text(t).font(TextStyle::new(14.0, 400.0)).color(c("#D6D6DB")).wrap().max_lines(3)));
-    }
-    body
+    col()
+        .key("home")
+        .w_full()
+        .child(hero)
+        .child(super::extra::devices_strip(s))
+        .child(day.px(8.0).mt(36.0))
+        .child(path.px(8.0).mt(44.0))
+        .child(row().gap(48.0).flex_wrap().items_start().px(8.0).mt(48.0).child(written).child(rack))
 }
 
 // ---------------------------------------------------------------- Providers
