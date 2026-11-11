@@ -516,22 +516,15 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         );
     }
 
-    let mut after = panel(s, cx, "after", light).grow(1.0).min_w(380.0).py(8.0);
-    let on_count = transcribers().iter().filter(|t| s.cfg.cleanup.after.get(t.0).copied().unwrap_or(true)).count();
-    after = after.child(row().px(22.0).py(12.0).justify_between().child(label("Clean up after")).child(text(format!("{on_count} of {} models", transcribers().len())).font(small()).color(ink3())));
+    let mut after = row().key("after").w_full().flex_wrap().gap(10.0).items_stretch();
     for (id, ..) in transcribers() {
         let on = s.cfg.cleanup.after.get(id).copied().unwrap_or(true);
-        let state = if s.cfg.cleanup.engine == "off" || !on { "raw" } else { "cleaned" };
-        after = after.child(rule()).child(setting(
-            &format!("after-{id}"),
-            short(id),
-            providers::label(providers::provider_of(id)),
-            row().gap(12.0).items_center().child(text(state).font(mono(11.0)).color(if state == "cleaned" { warm() } else { ink3() })).child(switch(&format!("sw-after-{id}"), on, short(id), move |s: &mut Ui| {
-                let v = s.cfg.cleanup.after.get(id).copied().unwrap_or(true);
-                s.cfg.cleanup.after.insert(id.to_string(), !v);
-                s.commit();
-            })),
-        ));
+        let state = if s.cfg.cleanup.engine == "off" || !on { "left raw" } else { "cleaned" };
+        after = after.child(line(&format!("after-{id}"), short(id), &format!("{} · {state}", providers::label(providers::provider_of(id))), on, move |s: &mut Ui| {
+            let v = s.cfg.cleanup.after.get(id).copied().unwrap_or(true);
+            s.cfg.cleanup.after.insert(id.to_string(), !v);
+            s.commit();
+        }));
     }
 
     let r = &s.cfg.cleanup.rules;
@@ -542,21 +535,19 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         ("r-lists", "Lists only when dictated as lists", "Never turns prose into bullets", r.lists, |s| s.cfg.cleanup.rules.lists ^= true),
         ("r-hing", "Hindi as Hinglish", "Latin script, English words kept, for every model", r.hinglish, |s| s.cfg.cleanup.rules.hinglish ^= true),
     ];
-    let mut style = panel(s, cx, "style", light).grow(1.0).min_w(380.0).py(8.0);
-    style = style.child(
-        row().px(22.0).py(12.0).gap(12.0).items_center().justify_between().flex_wrap().child(label("Style")).child(seg("preset", &["Verbatim", "Clean", "Formal", "Casual", "Code"], &s.cfg.cleanup.preset, |s: &mut Ui, v: &str| {
-            s.cfg.cleanup.preset = v.to_string();
-            s.commit();
-        })),
-    );
+    let mut style = row().key("style").w_full().flex_wrap().gap(10.0).items_stretch();
+    style = style.child(setting("preset-row", "Overall style", "How far cleanup may go from what you said", seg("preset", &["Verbatim", "Clean", "Formal", "Casual", "Code"], &s.cfg.cleanup.preset, |s: &mut Ui, v: &str| {
+        s.cfg.cleanup.preset = v.to_string();
+        s.commit();
+    })));
     for (key, t, d, on, f) in rules {
-        style = style.child(rule()).child(setting(key, t, d, switch(&format!("sw-{key}"), on, t, move |s: &mut Ui| {
+        style = style.child(line(key, t, d, on, move |s: &mut Ui| {
             f(s);
             s.commit();
-        })));
+        }));
     }
-    style = style.child(rule()).child(
-        col().px(22.0).py(14.0).gap(8.0).child(text("Extra instructions for the cleanup model").font(body()).color(ink())).child(
+    style = style.child(
+        col().w_full().px(4.0).pt(8.0).gap(8.0).child(text("Extra instructions for the cleanup model").font(body()).color(ink())).child(
             well().w_full().min_h(64.0).padding(12.0).child(
                 text_input(&s.custom, TextStyle::new(13.0, 400.0))
                     .key("custom")
@@ -572,6 +563,71 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             ),
         ),
     );
+
+    // The stage: one messy sentence, and what your rules do to it. Flip a rule below and watch
+    // the words it removes burn away.
+    let rr = &s.cfg.cleanup.rules;
+    let engine_on = s.cfg.cleanup.engine != "off";
+    // (heard, written, rule that changes it)
+    let demo: [(&str, &str, u8); 13] = [
+        ("um", "", 1),
+        ("so", "So", 0),
+        ("I think", "I think", 0),
+        ("we should,", "", 2),
+        ("no wait,", "", 2),
+        ("we must", "we must", 0),
+        ("ship", "ship", 0),
+        ("echo scribe", "EchoScribe", 4),
+        ("uh", "", 1),
+        ("on friday", "on Friday", 0),
+        ("comma", ",", 3),
+        ("not monday", "not Monday", 0),
+        ("full stop", ".", 3),
+    ];
+    let active = |rule: u8| match rule {
+        1 => engine_on && rr.fillers,
+        2 => engine_on && rr.corrections,
+        3 => rr.punctuation,
+        4 => !s.cfg.words.is_empty() || true,
+        _ => false,
+    };
+    let mut heard = row().flex_wrap().gaps(4.0, 7.0).items_center();
+    let mut written = row().flex_wrap().gaps(4.0, 9.0).items_end();
+    for (i, (h, w, rule)) in demo.into_iter().enumerate() {
+        let hit = active(rule);
+        heard = heard.child(text(h).font(mono(14.0)).color(if hit && w.is_empty() { ember() } else if hit { amber() } else { ink3() }).key(format!("heard-{i}")));
+        let out = if hit || (rule == 0 && engine_on) { w } else { h };
+        if out.is_empty() {
+            continue;
+        }
+        let glue = hit && rule == 3;
+        written = written.child(text(out).font(TextStyle::new(27.0, if hit { 600.0 } else { 450.0 }).tracking(-0.5).lh(40.0)).color(if hit { amber() } else { ink() }).ml(if glue { -9.0 } else { 0.0 }).key(format!("written-{i}-{hit}")).transition(rune::Transition::blur_replace()));
+    }
+    let burned = demo_count(&[(engine_on && rr.fillers, 2), (engine_on && rr.corrections, 2), (rr.punctuation, 2)]);
+    let caret = el().w(2.0).h(28.0).radius(1.0).fill(ember()).shadow(0.0, 12.0, ember().alpha(0.8)).mb(6.0).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.15, 1.0));
+    let stage = el()
+        .key("clean-stage")
+        .w_full()
+        .radius(26.0)
+        .fill(c("#0B0B0E"))
+        .radial_gradient([0.5, 1.0], [620.0, 260.0], [(0.0, ok().alpha(0.12)), (0.6, ok().alpha(0.02)), (1.0, Color::TRANSPARENT)])
+        .border(1.0, white(0.07))
+        .box_shadow(rune::Shadow { x: 0.0, y: 24.0, blur: 60.0, spread: 0.0, color: black(0.55), inset: false })
+        .clip_rounded(26.0)
+        .child(fx_layer(super::fx::AURORA, [super::fx::MINT, 0.05, 0.0, 0.0]).radius(26.0))
+        .child(fx_layer(super::fx::GRAIN, [0.035, 0.0, 0.0, 0.0]).radius(26.0))
+        .child(
+            col()
+                .w_full()
+                .padding(28.0)
+                .gap(14.0)
+                .child(row().justify_between().items_center().child(row().gap(8.0).items_center().child(led(Some(ember()))).child(label("You said"))).child(label(&format!("{burned} things burned away"))))
+                .child(heard)
+                .child(row().gap(10.0).items_center().py(4.0).child(el().grow(1.0).h(1.0).fill(white(0.06))).child(el().size(9.0, 9.0).radius(2.0).rotate(std::f32::consts::FRAC_PI_4).fill(ember()).shadow(0.0, 10.0, ember())).child(el().grow(1.0).h(1.0).fill(white(0.06))))
+                .child(row().gap(8.0).items_center().child(led(Some(ok()))).child(label(&format!("It writes · {}", short(&s.cfg.cleanup.engine)))))
+                .child(row().items_end().gap(6.0).child(written).child(caret)),
+        )
+        .child(fx_layer(super::fx::BOLT, [0.0, super::fx::MINT, 0.3, 0.0]).radius(26.0));
 
     // Words
     let mut cloud = panel(s, cx, "cloud", light).w_full().min_h(200.0).padding(28.0).gap(12.0);
@@ -701,8 +757,8 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     col()
         .gap(48.0)
         .child(title("04 · Cleanup & words", "Say it messy. Get it clean.", "One cleanup engine polishes the transcript from every model the same way. Your words make sure names come out right."))
-        .child(col().gap(16.0).child(row().gap(14.0).items_center().child(label("Cleanup engine")).child(text("the raised one is running").font(small()).color(faint()))).child(carts))
-        .child(row().gap(24.0).flex_wrap().items_start().child(after).child(style))
+        .child(stage)
+        .child(col().w_full().child(cue("Rules", style)).child(cue("Engine", carts)).child(cue("Clean up after", after)))
         .child(
             col()
                 .gap(18.0)
@@ -711,6 +767,11 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(add)
                 .child(preview),
         )
+}
+
+/// How many of the demo's cuts are live: each `(rule on, cuts it makes)`.
+fn demo_count(rules: &[(bool, usize)]) -> usize {
+    rules.iter().filter(|r| r.0).map(|r| r.1).sum()
 }
 
 fn add_word(s: &mut Ui, tx: &mut Tx) {
