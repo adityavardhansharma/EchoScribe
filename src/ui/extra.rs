@@ -691,8 +691,9 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             s.cfg.enabled ^= true;
             s.commit();
         })
+        .child(if on { rune::effect(super::fx::FIRE).effect_data([0.32, super::fx::EMBER, 46.0, 8.0]).effect_bleed(70.0).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(34.0).inert() } else { el() })
         .child(knob);
-    big = if on { big.fill(warm().alpha(0.95)).shadow(0.0, 50.0, warm().alpha(0.45)) } else { big.fill(c("#08080A")).border(1.0, white(0.07)) };
+    big = if on { big.fill(ember()).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, c("#FF5A2E")), (1.0, amber())]).shadow(0.0, 44.0, ember().alpha(0.45)) } else { big.fill(c("#08080A")).border(1.0, white(0.07)) };
     let head = row()
         .gap(40.0)
         .items_center()
@@ -711,13 +712,13 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-general",
         "General",
         vec![
-            setting("s-login", "Start at login", "Runs as a systemd user service", switch("sw-login", s.autostart, "Start at login", |s: &mut Ui| {
+            line("s-login", "Start at login", "Runs as a systemd user service", s.autostart, |s: &mut Ui| {
                 let want = !s.autostart;
                 match crate::autostart::set(want) {
                     Ok(()) => s.autostart = want,
                     Err(e) => s.toast = Some((e, false)),
                 }
-            })),
+            }),
             toggle("s-sounds", "Sounds", "Soft tones on start, stop and errors", c2.sounds, |c| c.sounds ^= true),
             toggle("s-space", "Add a space after each dictation", "Used when the text around the cursor can't be read", c2.add_space, |c| c.add_space ^= true),
             toggle("s-theme", "Follow the Omarchy theme", "Stage and ink from your theme; the light stays warm", c2.follow_theme, |c| {
@@ -808,7 +809,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         vu = vu.child(el().grow(1.0).h(14.0).radius(2.0).fill(if lit_on { colr } else { c("#141416") }));
     }
     // The mic picker: PipeWire inputs, plus the phone when EchoConnect is reachable.
-    let mut picker = col().px(22.0).py(14.0).gap(6.0).child(row().justify_between().items_center().child(text("Input").font(body()).color(ink())).child(button("mic-refresh", "Refresh", |s: &mut Ui, _| s.mics = crate::audio::mics())));
+    let mut picker = col().w_full().px(4.0).py(6.0).gap(6.0).child(row().justify_between().items_center().child(text("Input").font(body()).color(ink())).child(button("mic-refresh", "Refresh", |s: &mut Ui, _| s.mics = crate::audio::mics())));
     let mic_row = |key: String, name: String, detail: String, on: bool, enabled: bool, value: String| {
         let mut r = row()
             .key(key)
@@ -862,7 +863,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         vec![
             picker,
             setting("s-mic", "Test", "Speak for four seconds; the result types into whatever is focused", button("test-mic", "Test for 4 s", |s: &mut Ui, _| s.send(Cmd::Test(4)))),
-            col().px(22.0).py(14.0).gap(10.0).child(text("Level").font(body()).color(ink())).child(vu),
+            col().w_full().px(4.0).py(6.0).gap(10.0).child(text("Level").font(body()).color(ink())).child(vu),
             toggle("s-boost", "Whisper mode", "Lifts quiet speech before it's sent", c2.whisper_boost, |c| c.whisper_boost ^= true),
             toggle("s-silence", "Silence guard", "Trims silence before upload, skips clips with no speech, drops invented “Thank you.”", c2.silence_guard, |c| c.silence_guard ^= true),
         ],
@@ -920,9 +921,9 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-spend",
         "Spending",
         vec![
-            col()
-                .px(22.0)
-                .py(16.0)
+            col().w_full()
+                .px(4.0)
+                .py(6.0)
                 .gap(12.0)
                 .child(row().items_end().gap(10.0).child(text(format!("${:.2}", m.cost())).font(display(34.0)).color(ink())).child(text(format!("this month · {} calls · estimated", m.calls)).font(small()).color(ink3()).pb(6.0)))
                 .child(spend_rows),
@@ -948,9 +949,9 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-local",
         "Local model",
         vec![
-            col()
-                .px(22.0)
-                .py(14.0)
+            col().w_full()
+                .px(4.0)
+                .py(6.0)
                 .gap(12.0)
                 .child(row().gap(10.0).items_center().child(led(Some(if local_ok { ok() } else { c("#3A3A40") }))).child(text(if local_ok { "Ready. Used when you're offline, as a fallback, and for apps marked local-only." } else { "Not set up. Install whisper.cpp and download a model to dictate offline." }).font(small()).color(ink2()).wrap().grow(1.0)))
                 .child(row().gap(12.0).flex_wrap().child(field("whisper.cpp binary", line_input(&s.l_bin, "l-bin", "whisper-cli", true, |s| &mut s.l_bin))).child(field("Model file", line_input(&s.l_model, "l-model", "~/.local/share/whisper/ggml-base.en.bin", true, |s| &mut s.l_model))))
@@ -980,7 +981,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         light,
         "g-profiles",
         "Profiles",
-        vec![col().px(22.0).py(14.0).gap(12.0).child(text("A profile keeps your models, voices, app rules and words. Switch for work, personal or a client.").font(small()).color(ink3()).wrap()).child(profiles).child(
+        vec![col().w_full().px(4.0).py(6.0).gap(12.0).child(text("A profile keeps your models, voices, app rules and words. Switch for work, personal or a client.").font(small()).color(ink3()).wrap()).child(profiles).child(
             row().gap(10.0).items_end().child(field("Save current as", line_input(&s.profile_name, "pf-name", "Work", false, |s| &mut s.profile_name))).child(button_primary("pf-save", "Save", |s: &mut Ui, tx| {
                 let n = s.profile_name.text.trim().to_string();
                 if n.is_empty() {
@@ -1011,9 +1012,9 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-echoconnect",
         "EchoConnect",
         vec![
-            col()
-                .px(22.0)
-                .py(14.0)
+            col().w_full()
+                .px(4.0)
+                .py(6.0)
                 .gap(12.0)
                 .child(text("Your phone as a microphone and a remote, over the link EchoFiles already keeps with EchoConnect: paired, encrypted, Wi-Fi or Bluetooth. Start a dictation from the phone, or pick Phone above and Right Ctrl uses its mic.").font(small()).color(ink3()).wrap())
                 .child(row().gap(10.0).items_center().child(led(Some(if crate::phone::bridged() { ok() } else { c("#3A3A40") }))).child(text(if crate::phone::bridged() { "EchoFiles is linked" } else { "Waiting for EchoFiles (it connects on its own when it runs)" }).font(small()).color(ink2())))
@@ -1027,9 +1028,9 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-devices",
         "Sync and devices",
         vec![
-            col()
-                .px(22.0)
-                .py(14.0)
+            col().w_full()
+                .px(4.0)
+                .py(6.0)
                 .gap(12.0)
                 .child(text("Words, personalities and snippets are shared through a folder you already sync (rclone, Syncthing, EchoFiles), so EchoFlow on your phone uses the same vocabulary.").font(small()).color(ink3()).wrap())
                 .child(row().gap(10.0).items_end().child(field("Sync folder", line_input(&s.sync_edit, "sync-dir", "~/Sync/echoscribe", true, |s| &mut s.sync_edit))).child(button("sync-now", "Sync now", |s: &mut Ui, tx| {
@@ -1066,9 +1067,9 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         light,
         "g-auto",
         "Hooks and macros",
-        vec![col()
-            .px(22.0)
-            .py(14.0)
+        vec![col().w_full()
+            .px(4.0)
+            .py(6.0)
             .gap(12.0)
             .child(row().gap(10.0).items_end().child(field("After each dictation, run", line_input(&s.hook_edit, "hook", "~/bin/log-dictation", true, |s| &mut s.hook_edit))).child(button("hook-save", "Save", |s: &mut Ui, tx| {
                 s.cfg.post_hook = s.hook_edit.text.trim().to_string();
@@ -1123,23 +1124,20 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "Power" => "Hooks, macros, profiles, and the advanced tools.",
         _ => "Start at login, sounds, theme, and which microphone listens.",
     };
-    let mut l = col().grow(1.0).min_w(440.0).gap(24.0);
-    for g in left {
-        l = l.child(g);
-    }
-    let mut rcol = col().grow(1.0).min_w(440.0).gap(24.0);
-    for g in right {
-        rcol = rcol.child(g);
+    // One column, read top to bottom: every group is a cue on the same line.
+    let mut script = col().key(format!("settings-{}", s.settings_tab)).w_full().transition(rune::Transition::opacity());
+    for g in left.into_iter().chain(right) {
+        script = script.child(g);
     }
     col()
-        .gap(28.0)
+        .gap(32.0)
         .child(head)
         .child(
-            col().gap(10.0).child(seg("settings-tab", &SETTINGS_TABS, s.settings_tab, |s: &mut Ui, v: &str| {
+            col().gap(14.0).items_start().child(stops("settings-tab", &SETTINGS_TABS, s.settings_tab, |s: &mut Ui, v: &str| {
                 s.settings_tab = SETTINGS_TABS.iter().copied().find(|t| *t == v).unwrap_or("Essentials");
             })).child(text(blurb).font(small()).color(ink3())),
         )
-        .child(col().key(format!("settings-{}", s.settings_tab)).transition(rune::Transition::opacity()).child(row().gap(24.0).flex_wrap().items_start().child(l).child(rcol)))
+        .child(script)
 }
 
 // ---------------------------------------------------------------- First run
