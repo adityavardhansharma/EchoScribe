@@ -1,11 +1,13 @@
-//! The capsule at the edge of the screen: a layer-shell overlay that never takes focus. It is a
-//! light: ember while it hears you, cool white while it works, green when the words land, and
-//! it spills that light onto whatever is behind it. A small chip above it says where the words
+//! The capsule at the edge of the screen: a layer-shell overlay that never takes focus. Dark
+//! glass in a liquid-metal bezel, in one of four skins: Inferno (flames rise with your voice),
+//! Storm (lightning crawls its edge), Aurora (a flowing halo) or Minimal (just the light). It
+//! charges blue while the words are worked on and throws sparks when they land. A small chip above it says where the words
 //! are going (app · personality) or what mode you're in (editing a selection, writing,
 //! hands-free).
 
 use rune::{Color, Cx, El, Shadow, Spring, TextStyle, col, el, row, text};
 
+use super::fx;
 use super::kit::*;
 use crate::config;
 use crate::engine::{Mode, Phase};
@@ -57,35 +59,53 @@ fn chip(label_text: String, color: Color) -> El {
     row()
         .key("chip")
         .h(24.0)
-        .px(10.0)
+        .pl(9.0)
+        .pr(11.0)
         .gap(7.0)
         .items_center()
         .radius(12.0)
-        .fill(c("#141417").alpha(0.72))
-        .backdrop_blur(18.0)
-        .border(1.0, color.alpha(0.35))
-        .shadow(6.0, 16.0, black(0.5))
+        .fill(c("#0C0C0F").alpha(0.86))
+        .border(1.0, color.alpha(0.32))
+        .box_shadow(Shadow { x: 0.0, y: 6.0, blur: 16.0, spread: 0.0, color: black(0.5), inset: false })
+        .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: white(0.08), inset: true })
         .transition(rune::Transition::offset(0.0, 6.0))
-        .child(el().size(5.0, 5.0).radius(2.5).fill(color))
+        .child(el().size(5.0, 5.0).radius(2.5).fill(color).shadow(0.0, 8.0, color))
         .child(text(label_text).font(TextStyle::new(11.0, 500.0)).color(ink2()).max_lines(1))
 }
 
-fn wave(s: &OverlayState, fire: bool, count: usize) -> El {
+/// A skin: the colour of your voice and what the capsule does with it.
+struct Skin {
+    hue: f32,
+    color: Color,
+    pale: Color,
+    /// Bezel metal while listening (see `fx::METAL`).
+    metal: f32,
+}
+
+fn skin(name: &str) -> Skin {
+    match name {
+        "Storm" => Skin { hue: fx::VOLT, color: volt(), pale: c("#E4EEFF"), metal: 2.0 },
+        "Aurora" => Skin { hue: fx::VIOLET, color: violet(), pale: c("#EFE9FF"), metal: 0.0 },
+        "Minimal" => Skin { hue: fx::CREAM, color: warm(), pale: c("#FFF3E6"), metal: 2.0 },
+        _ => Skin { hue: fx::EMBER, color: ember(), pale: c("#FFE9DC"), metal: 1.0 },
+    }
+}
+
+fn wave(s: &OverlayState, sk: &Skin, count: usize) -> El {
     let levels = &s.levels[s.levels.len().saturating_sub(count)..];
     match s.prefs.wave.as_str() {
-        "Dot only" => text("Listening").font(TextStyle::new(12.5, 400.0)).color(c("#FFE9DC")),
+        "Dot only" => text("Listening").font(TextStyle::new(12.5, 500.0)).color(sk.pale),
         "Line" => {
             let mut line = row().w(count as f32 * 5.5).h(22.0).items_center();
             for l in levels {
-                line = line.child(el().grow(1.0).h(1.6 + l * 9.0).radius(1.0).fill(c("#FFE9DC")).motion(SNAP));
+                line = line.child(el().grow(1.0).h(1.6 + l * 9.0).radius(1.0).fill(sk.pale).motion(SNAP));
             }
             line
         }
         _ => {
-            let mut bars = row().h(24.0).items_center().gap(3.0);
+            let mut bars = row().h(26.0).items_center().gap(3.0);
             for l in levels {
-                let hb = if fire { 4.0 + l * 20.0 } else { 3.0 + l * 19.0 };
-                bars = bars.child(el().w(2.5).h(hb).radius(1.25).fill(c("#FFE9DC")).motion(Spring::new(0.12, 0.0)));
+                bars = bars.child(el().w(2.5).h(3.0 + l * 21.0).radius(1.25).fill(sk.pale).linear_gradient(0.0, [(0.0, sk.color), (0.5, sk.pale), (1.0, sk.color)]).motion(Spring::new(0.12, 0.0)));
             }
             bars
         }
@@ -96,31 +116,34 @@ fn wave(s: &OverlayState, fire: bool, count: usize) -> El {
 /// draws this as its preview.
 pub fn view_inner(s: &OverlayState) -> El {
     let p = &s.prefs;
+    let sk = skin(&p.skin);
+    let minimal = p.skin == "Minimal";
     let (scale, h) = match p.size.as_str() {
-        "Compact" => (0.85, 34.0),
-        "Large" => (1.2, 48.0),
-        _ => (1.0, 40.0),
+        "Compact" => (0.85, 36.0),
+        "Large" => (1.2, 50.0),
+        _ => (1.0, 42.0),
     };
     let top = p.position == "Top";
-    let violet = c("#C9B8FF");
-    let (spill, border, glow, w): (Color, Color, Color, f32) = match &s.phase {
-        Phase::Idle => (Color::TRANSPARENT, white(0.12), Color::TRANSPARENT, 10.0),
+    let level = s.levels.last().copied().unwrap_or(0.0);
+    // (spill of light on the screen, the state's colour and hue, capsule width)
+    let (spill, tint, th, w): (Color, Color, f32, f32) = match &s.phase {
+        Phase::Idle => (Color::TRANSPARENT, white(0.3), fx::CREAM, 10.0),
         Phase::Listening { near_cap, mode, .. } => {
-            let e = if *near_cap { c("#FF5A28") } else { ember() };
-            let edge = if matches!(mode, Mode::Dictate) { c("#FF8C64") } else { violet };
-            let width = if !s.live.is_empty() { 470.0 } else if *near_cap { 268.0 } else { 244.0 };
-            (e.alpha(if p.fire { 0.42 } else { 0.30 }), edge.alpha(if p.fire { 0.75 } else { 0.5 }), e.alpha(0.38), width)
+            let (col, hue) = if matches!(mode, Mode::Dictate | Mode::Note | Mode::Long) { (sk.color, sk.hue) } else { (violet(), fx::VIOLET) };
+            let width = if !s.live.is_empty() { 480.0 } else if *near_cap { 276.0 } else { 252.0 };
+            (col.alpha(if minimal { 0.16 } else { 0.3 + level * 0.14 }), col, hue, width)
         }
-        Phase::Transcribing { .. } => (c("#DCE6FF").alpha(0.16), if p.spark { c("#BFD3FF").alpha(0.9) } else { white(0.18) }, c("#AAC4FF").alpha(if p.spark { 0.35 } else { 0.14 }), 196.0),
-        Phase::Cleaning { .. } => (c("#E6E1FF").alpha(0.16), if p.spark { c("#BFD3FF").alpha(0.9) } else { white(0.18) }, c("#C8BEFF").alpha(0.16), 300.0),
-        Phase::Working { .. } => (violet.alpha(0.18), if p.spark { c("#BFD3FF").alpha(0.9) } else { violet.alpha(0.5) }, violet.alpha(0.25), 380.0),
-        Phase::Done { .. } => (ok().alpha(0.16), ok().alpha(0.42), ok().alpha(0.22), if p.show_result { 320.0 } else { 120.0 }),
-        Phase::Notice(_) => (warm().alpha(0.12), warm().alpha(0.4), warm().alpha(0.2), 300.0),
-        Phase::Error(_) => (bad().alpha(0.2), bad().alpha(0.5), bad().alpha(0.25), 320.0),
+        Phase::Transcribing { .. } => (volt().alpha(0.14), volt(), fx::VOLT, 214.0),
+        Phase::Cleaning { .. } => (volt().alpha(0.14), volt(), fx::VOLT, 300.0),
+        Phase::Working { .. } => (violet().alpha(0.16), violet(), fx::VIOLET, 380.0),
+        Phase::Done { .. } => (ok().alpha(0.16), ok(), fx::MINT, if p.show_result { 340.0 } else { 120.0 }),
+        Phase::Notice(_) => (warm().alpha(0.1), warm(), fx::CREAM, 300.0),
+        Phase::Error(_) => (bad().alpha(0.2), bad(), fx::RED, 340.0),
     };
     let w = w * scale;
-    let mut inner = row().h_full().w_full().px(14.0).gap(10.0).items_center().justify_center();
+    let mut inner = row().h_full().w_full().px(16.0).gap(10.0).items_center().justify_center();
     let mut above: Option<El> = None;
+    let dots = |col: Color| row().gap(3.0).children((0..3).map(move |i| el().size(4.0, 4.0).radius(2.0).fill(col).looping(rune::LoopSpec::opacity(1.0, i as f64 * 0.18, 0.25, 1.0))));
     match &s.phase {
         Phase::Idle => {}
         Phase::Listening { near_cap, mode, app, persona, locked, paused, code, phone, .. } => {
