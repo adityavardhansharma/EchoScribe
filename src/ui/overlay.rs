@@ -151,47 +151,38 @@ pub fn view_inner(s: &OverlayState) -> El {
             let code_tag = if *code { " · code" } else { "" };
             above = Some(match (mode, locked) {
                 _ if *paused => chip("Paused · Super Ctrl . resumes".into(), warm()),
-                (Mode::Dictate, true) => chip(format!("Hands-free{via}{code_tag} · press Right Ctrl to send"), warm()),
-                (Mode::Command(n), _) => chip(format!("Editing selection · {n} words · say what to change"), violet),
-                (Mode::Write, _) => chip("Write · say what you want written".into(), violet),
-                (Mode::Note, _) => chip("Note · into your scratchpad".into(), warm()),
-                (Mode::Long, _) => chip("Recording · press again to stop · summary after".into(), warm()),
-                (Mode::Template(id), _) => chip(format!("Template · {id}"), violet),
-                _ => chip(format!("{app} · {persona}{code_tag}{via}"), ember()),
+                (Mode::Dictate, true) => chip(format!("Hands-free{via}{code_tag} · press Right Ctrl to send"), sk.color),
+                (Mode::Command(n), _) => chip(format!("Editing selection · {n} words · say what to change"), violet()),
+                (Mode::Write, _) => chip("Write · say what you want written".into(), violet()),
+                (Mode::Note, _) => chip("Note · into your scratchpad".into(), sk.color),
+                (Mode::Long, _) => chip("Recording · press again to stop · summary after".into(), sk.color),
+                (Mode::Template(id), _) => chip(format!("Template · {id}"), violet()),
+                _ => chip(format!("{app} · {persona}{code_tag}{via}"), sk.color),
             });
-            inner = inner.child(el().size(7.0, 7.0).radius(3.5).fill(ember()).shadow(0.0, 14.0, ember()));
+            inner = inner.child(el().size(8.0, 8.0).radius(4.0).fill(tint).shadow(0.0, 14.0, tint).looping(rune::LoopSpec::opacity(1.4, 0.0, 0.55, 1.0)));
             if s.live.is_empty() {
-                inner = inner.child(row().grow(1.0).justify_center().child(wave(s, p.fire, 20)));
+                inner = inner.child(row().grow(1.0).justify_center().child(wave(s, &sk, 22)));
             } else {
-                inner = inner.child(wave(s, false, 6)).child(text(tail(&s.live, 58)).font(TextStyle::new(12.5, 400.0)).color(c("#FFE9DC")).max_lines(1).grow(1.0).min_w(0.0));
+                inner = inner.child(wave(s, &sk, 6)).child(text(tail(&s.live, 58)).font(TextStyle::new(12.5, 400.0)).color(sk.pale).max_lines(1).grow(1.0).min_w(0.0));
             }
             let secs = s.secs as u32;
             inner = inner.child(text(format!("{}:{:02}", secs / 60, secs % 60)).font(TextStyle::new(11.5, 500.0).mono().features("'tnum' 1")).color(if *near_cap { c("#FF8C64") } else { ink() }));
         }
         Phase::Transcribing { model } => {
-            inner = inner
-                .child(el().w(48.0).h(2.0).radius(1.0).fill(white(0.7)).looping(rune::LoopSpec::opacity(1.2, 0.0, 0.35, 1.0)))
-                .child(text("Transcribing").font(TextStyle::new(12.5, 400.0)).color(ink()))
-                .child(text(short(model)).font(mono(11.0)).color(ink3()));
+            inner = inner.child(dots(volt())).child(text("Transcribing").font(TextStyle::new(12.5, 500.0)).color(ink())).child(text(short(model)).font(mono(11.0)).color(ink3()));
         }
         Phase::Cleaning { engine, persona } => {
-            above = Some(chip(persona.clone(), c("#E6E1FF")));
-            inner = inner
-                .child(row().gap(3.0).children((0..3).map(|i| el().size(4.0, 4.0).radius(2.0).fill(ink()).looping(rune::LoopSpec::opacity(1.0, i as f64 * 0.18, 0.25, 1.0)))))
-                .child(text("Cleaning up").font(TextStyle::new(12.5, 400.0)).color(ink()))
-                .child(text(short(engine)).font(mono(11.0)).color(ink3()).max_lines(1));
+            above = Some(chip(persona.clone(), volt()));
+            inner = inner.child(dots(volt())).child(text("Cleaning up").font(TextStyle::new(12.5, 500.0)).color(ink())).child(text(short(engine)).font(mono(11.0)).color(ink3()).max_lines(1));
         }
         Phase::Working { title, detail } => {
-            inner = inner
-                .child(row().gap(3.0).children((0..3).map(|i| el().size(4.0, 4.0).radius(2.0).fill(violet).looping(rune::LoopSpec::opacity(1.0, i as f64 * 0.18, 0.25, 1.0)))))
-                .child(text(title.clone()).font(TextStyle::new(12.5, 500.0)).color(ink()))
-                .child(text(detail.clone()).font(TextStyle::new(11.5, 400.0)).color(ink3()).max_lines(1).grow(1.0).min_w(0.0));
+            inner = inner.child(dots(violet())).child(text(title.clone()).font(TextStyle::new(12.5, 500.0)).color(ink())).child(text(detail.clone()).font(TextStyle::new(11.5, 400.0)).color(ink3()).max_lines(1).grow(1.0).min_w(0.0));
         }
         Phase::Done { text: t, latency_ms, copied, app, unsure, .. } => {
             if !unsure.is_empty() {
                 above = Some(chip(format!("Check: {}", unsure.join(", ")), warm()));
             }
-            inner = inner.child(text("✓").font(TextStyle::new(14.0, 600.0)).color(ok()));
+            inner = inner.child(row().size(18.0, 18.0).center().radius(9.0).fill(ok()).shadow(0.0, 12.0, ok().alpha(0.7)).child(text("✓").font(TextStyle::new(11.0, 700.0)).color(on_light())));
             if p.show_result {
                 inner = inner.child(text(if *copied { "Copied · press Ctrl V".to_string() } else { t.clone() }).font(TextStyle::new(12.5, 400.0)).color(ink()).max_lines(1).grow(1.0).min_w(0.0));
                 inner = inner.child(text(format!("{app} · {:.2} s", *latency_ms as f32 / 1000.0)).font(mono(11.0)).color(ink3()));
@@ -201,24 +192,26 @@ pub fn view_inner(s: &OverlayState) -> El {
             inner = inner.child(text(n.clone()).font(TextStyle::new(12.5, 500.0)).color(warm()).max_lines(1));
         }
         Phase::Error(e) => {
-            inner = inner.child(el().size(7.0, 7.0).radius(3.5).fill(bad()).shadow(0.0, 12.0, bad())).child(text(e.clone()).font(TextStyle::new(12.5, 400.0)).color(ink()).max_lines(1).grow(1.0).min_w(0.0));
+            inner = inner.child(el().size(8.0, 8.0).radius(4.0).fill(bad()).shadow(0.0, 12.0, bad())).child(text(e.clone()).font(TextStyle::new(12.5, 400.0)).color(ink()).max_lines(1).grow(1.0).min_w(0.0));
             if !e.contains("password") && !e.contains("Select some text") {
                 above = Some(chip("Audio kept · Super Ctrl R retries".into(), bad()));
             }
         }
     }
     let idle = matches!(s.phase, Phase::Idle);
-    let capsule = row()
+    let listening = matches!(s.phase, Phase::Listening { paused: false, .. });
+    let working = matches!(s.phase, Phase::Transcribing { .. } | Phase::Cleaning { .. } | Phase::Working { .. });
+    let ch = if idle { 10.0 } else { h };
+    let body = row()
         .key("capsule")
         .w(w)
-        .h(if idle { 10.0 } else { h })
-        .radius(if idle { 5.0 } else { h / 2.0 })
-        .fill(c("#141417").alpha(if idle { 0.85 } else { 0.66 }))
-        .backdrop_blur(24.0)
-        .border(1.0, border)
+        .h(ch)
+        .radius(ch / 2.0)
+        .fill(c("#09090B").alpha(if idle { 0.85 } else { 0.9 }))
+        .gradient(c("#17171B").alpha(0.9), c("#08080A").alpha(0.92))
+        .border(1.0, if idle { white(0.14) } else { tint.alpha(0.22) })
         .box_shadow(Shadow { x: 0.0, y: 14.0, blur: 40.0, spread: 0.0, color: black(0.6), inset: false })
-        .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 40.0, spread: 0.0, color: glow, inset: false })
-        .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: c("#FFE6D2").alpha(if idle { 0.0 } else { 0.2 }), inset: true })
+        .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 36.0, spread: 0.0, color: if idle { Color::TRANSPARENT } else { tint.alpha(0.3) }, inset: false })
         .clip_rounded(h / 2.0)
         .motion(MORPH)
         .opacity(if idle && !p.resting_dot { 0.0 } else { 1.0 })
@@ -231,22 +224,48 @@ pub fn view_inner(s: &OverlayState) -> El {
         .radial_gradient([0.5, if top { -0.05 } else { 1.05 }], [w * 1.25 + 80.0, 120.0], [(0.0, spill), (0.5, spill.alpha(spill.a * 0.25)), (1.0, Color::TRANSPARENT)])
         .motion(MORPH)
         .inert();
-    // Real effects (rune-fx, see `fx`) at slots the size of the capsule: fire off its top edge
-    // while listening, a charged arc while working, sparks when the words land.
-    let ch = if idle { 10.0 } else { h };
-    let slot = |mark: u32, bleed: f32| rune::effect(mark).effect_bleed(bleed).size(w, ch).radius(ch / 2.0).absolute(0.0, 0.0).inert();
-    let capsule = el()
-        .size(w, ch)
-        .motion(MORPH)
-        .child(slot(super::fx::GLOW, 40.0))
-        .child(slot(super::fx::FIRE, 90.0))
-        .child(capsule.absolute(0.0, 0.0))
-        .child(slot(super::fx::ARC, 16.0))
-        .child(slot(super::fx::SPARK, 40.0));
-    let fire = el();
+
+    // Real effects (rune-fx, see `fx`) at slots the size of the capsule. Under it: the light
+    // and the fire. Over it: the metal bezel, the charge, and the landing.
+    let slot = |mark: u32, data: [f32; 4], bleed: f32| rune::effect(mark).effect_data(data).effect_bleed(bleed).size(w, ch).radius(ch / 2.0).absolute(0.0, 0.0).inert();
+    let mut cap = el().size(w, ch).motion(MORPH);
+    if listening && !minimal {
+        cap = cap.child(match p.skin.as_str() {
+            "Aurora" => slot(fx::GLOW, [2.0, th, 0.4 + level * 0.6, 18.0 + level * 14.0], 70.0),
+            _ => slot(fx::GLOW, [1.0, th, level, 16.0], 60.0),
+        });
+        if p.skin == "Inferno" {
+            cap = cap.child(slot(fx::FIRE, [level, fx::EMBER, if top { 30.0 } else { 78.0 }, 14.0], 100.0));
+        }
+    } else if matches!(s.phase, Phase::Error(_)) {
+        cap = cap.child(slot(fx::BEAT, [1.0, fx::RED, 0.7, 24.0], 50.0));
+    } else if working && !minimal {
+        cap = cap.child(slot(fx::BEAT, [0.0, th, 0.55, 26.0], 50.0));
+    }
+    cap = cap.child(body.absolute(0.0, 0.0));
+    if !idle && !minimal {
+        // The bezel: a thin tube of liquid metal in the skin's alloy.
+        let alloy = if listening { sk.metal } else if working { 0.0 } else { 2.0 };
+        cap = cap.child(slot(fx::METAL, [alloy, 2.0, 1.0, 0.0], 0.0));
+    }
+    if listening && p.skin == "Storm" {
+        cap = cap.child(slot(fx::BOLT, [1.0, fx::VOLT, level, 0.0], 44.0));
+    }
+    if listening && p.skin == "Aurora" {
+        cap = cap.child(slot(fx::AURORA, [fx::VIOLET, 0.5 + level * 0.4, 1.0, 0.0], 0.0));
+    }
+    if working {
+        cap = cap.child(slot(fx::SHIMMER, [0.2, 1.4, th, 0.0], 0.0));
+        if !minimal {
+            cap = cap.child(slot(fx::BOLT, [0.0, th, 0.7, 0.0], 24.0));
+        }
+    }
+    if !minimal {
+        cap = cap.child(slot(fx::RING, [fx::MINT, 0.0, 0.0, 0.0], 0.0)).child(slot(fx::SPARK, [fx::MINT, 18.0, 6.0, 0.0], 50.0));
+    }
     let mut stack = col().items_center().gap(8.0);
     if top {
-        stack = stack.child(capsule);
+        stack = stack.child(cap);
         if let Some(a) = above {
             stack = stack.child(a);
         }
@@ -254,11 +273,11 @@ pub fn view_inner(s: &OverlayState) -> El {
         if let Some(a) = above {
             stack = stack.child(a);
         }
-        stack = stack.child(capsule);
+        stack = stack.child(cap);
     }
     let lane = col().w_full().h_full().items_center();
     let lane = if top { lane.justify_start().pt(16.0) } else { lane.justify_end().pb(16.0) };
-    el().key("ov").w_full().h_full().child(light).child(fire).child(lane.child(stack))
+    el().key("ov").w_full().h_full().child(light).child(lane.child(stack))
 }
 
 pub fn view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
@@ -268,15 +287,7 @@ pub fn view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
     view_inner(s).w_full().h_full()
 }
 
-/// What the overlay's effects show now (fire and arcs follow the overlay's own switches).
-pub fn mood(s: &OverlayState) -> super::fx::Mood {
-    super::fx::Mood {
-        listening: matches!(s.phase, Phase::Listening { paused: false, .. }),
-        working: matches!(s.phase, Phase::Transcribing { .. } | Phase::Cleaning { .. } | Phase::Working { .. }),
-        level: s.levels.last().copied().unwrap_or(0.0),
-        landed: super::fx::since(s.landed_at),
-        calm: false,
-        fire: s.prefs.fire,
-        arcs: s.prefs.spark,
-    }
+/// What the overlay's effects need besides each slot's own data.
+pub fn mood(s: &OverlayState) -> fx::Mood {
+    fx::Mood { landed: fx::since(s.landed_at), calm: false, stir: !matches!(s.phase, Phase::Idle) }
 }
