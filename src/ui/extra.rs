@@ -474,30 +474,31 @@ pub fn select_entry(s: &mut Ui, i: usize) {
     }
 }
 
-pub fn history_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn history_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
     let st = stats(&s.history);
     let max = *st.days.iter().max().unwrap_or(&1).max(&1) as f32;
     let mut bars = row().gap(8.0).items_end().h(64.0);
     for (i, d) in st.days.iter().enumerate() {
         let h = 4.0 + (*d as f32 / max) * 56.0;
-        bars = bars.child(el().w(20.0).h(h).radius(5.0).fill(if i == 6 { warm().alpha(0.9) } else { white(0.14) }).motion(SNAP));
+        bars = bars.child(el().w(18.0).h(h).radius(5.0).fill(if i == 6 { ember() } else { white(0.14) }).shadow(0.0, if i == 6 { 14.0 } else { 0.0 }, ember().alpha(0.6)).motion(SNAP));
     }
-    let readout = |k: &str, v: String| col().gap(4.0).child(label(k)).child(text(v).font(display(30.0)).color(ink()));
-    let strip = panel(cx, "stats", light)
-        .w_full()
-        .padding(24.0)
-        .child(
-            row()
-                .gap(40.0)
-                .items_end()
-                .flex_wrap()
-                .child(readout("Words this week", format!("{}", st.words_week)))
-                .child(readout("Speaking pace", format!("{:.0} wpm", st.wpm)))
-                .child(readout("Time saved", format!("{:.0} min", st.saved_min)))
-                .child(readout("Streak", format!("{} day{}", st.streak, if st.streak == 1 { "" } else { "s" })))
-                .child(el().grow(1.0))
-                .child(col().gap(8.0).items_end().child(bars).child(text("last 7 days").font(mono(10.5)).color(faint()))),
-        );
+    // The week, said as a sentence, beside its seven days.
+    let mut say = row().flex_wrap().gaps(2.0, 7.0).items_end().grow(1.0).min_w(320.0);
+    for (t, loud) in [
+        ("This week you said".to_string(), false),
+        (format!("{} words", st.words_week), true),
+        ("at".to_string(), false),
+        (format!("{:.0} a minute,", st.wpm), true),
+        ("saved".to_string(), false),
+        (format!("{:.0} minutes", st.saved_min), true),
+        ("of typing, and kept a".to_string(), false),
+        (format!("{}-day streak.", st.streak), true),
+    ] {
+        for w in t.split_whitespace() {
+            say = say.child(text(w.to_string()).font(TextStyle::new(22.0, if loud { 600.0 } else { 400.0 }).tracking(-0.4).lh(33.0).features("'tnum' 1")).color(if loud { ink() } else { ink3() }));
+        }
+    }
+    let strip = row().key("stats").w_full().gap(32.0).items_end().flex_wrap().child(say).child(col().gap(8.0).items_end().child(bars).child(text("last 7 days").font(mono(10.5)).color(faint())));
 
     let mut apps: Vec<String> = Vec::new();
     for e in &s.history {
@@ -512,7 +513,30 @@ pub fn history_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
     let q = s.search.text.to_lowercase();
     let items: Vec<(usize, &history::Entry)> = s.history.iter().enumerate().filter(|(_, e)| (q.is_empty() || e.text.to_lowercase().contains(&q)) && (s.hist_app.is_empty() || e.app == s.hist_app)).take(200).collect();
-    let mut list = col().key("timeline").grow(1.3).min_w(440.0).gap(6.0);
+    // The reel: every dictation as a length of tape, oldest on the left. Press one to load it.
+    let inks = [ember(), amber(), volt(), violet(), ok()];
+    let mut tape = row().key("reel").w_full().h(34.0).gap(3.0).items_center();
+    for (i, e) in items.iter().take(90).rev() {
+        let on = *i == s.hist_sel;
+        let idx = *i;
+        let hue = inks[e.app.bytes().map(|b| b as usize).sum::<usize>() % inks.len()];
+        let n = e.text.split_whitespace().count().max(1) as f32;
+        tape = tape.child(
+            el().key(format!("reel-{}", e.at))
+                .grow(n)
+                .min_w(4.0)
+                .h(if on { 30.0 } else { 14.0 })
+                .radius(4.0)
+                .fill(if on { Color::WHITE } else { hue.alpha(0.75) })
+                .shadow(0.0, if on { 18.0 } else { 0.0 }, hue)
+                .motion(MORPH)
+                .on_press(move |s: &mut Ui| select_entry(s, idx)),
+        );
+    }
+    if items.is_empty() {
+        tape = tape.child(el().grow(1.0).h(2.0).radius(1.0).fill(white(0.07)));
+    }
+    let mut list = col().key("timeline").w_full().gap(6.0);
     let mut last_day = String::new();
     for (i, e) in &items {
         let (day, time) = history::when(e.at);
@@ -539,17 +563,17 @@ pub fn history_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     }
 
     let detail = match s.history.get(s.hist_sel) {
-        None => panel(cx, "hist-detail", light).grow(1.0).min_w(360.0).padding(24.0).child(text("Select a dictation to see what it heard.").font(body()).color(ink3())),
+        None => stage_card("hist-detail", volt(), super::fx::VOLT).padding(28.0).child(text("Select a dictation to see what it heard.").font(body()).color(ink3())),
         Some(e) => {
             let (day, time) = history::when(e.at);
             let at = e.at;
             let raw = e.raw.clone();
             let first_word = e.raw.split_whitespace().next().unwrap_or("").to_string();
-            let meta = |k: &str, v: String| row().gap(12.0).child(text(k.to_string()).font(TextStyle::new(13.0, 400.0)).color(ink3()).w(110.0)).child(text(v).font(mono(12.5)).color(ink()).wrap().grow(1.0));
+            let meta = |k: &str, v: String| col().grow(1.0).min_w(200.0).gap(4.0).child(label(k)).child(text(v).font(TextStyle::new(13.5, 500.0)).color(ink()).wrap());
             let body: El = if s.hist_editing {
                 well().w_full().min_h(120.0).padding(16.0).child(text_input(&s.hist_edit, TextStyle::new(17.0, 400.0).lh(27.0)).key("hist-edit").w_full().color(ink()).on_edit(|s: &mut Ui| &mut s.hist_edit))
             } else {
-                text(e.text.clone()).font(TextStyle::new(20.0, 400.0).lh(30.0).tracking(-0.2)).color(ink()).wrap().selectable(true)
+                text(e.text.clone()).font(TextStyle::new(24.0, 450.0).lh(35.0).tracking(-0.4)).color(ink()).wrap().selectable(true)
             };
             let mut reclean = row().gap(6.0).flex_wrap();
             for p in s.cfg.personalities.iter().take(6) {
@@ -573,10 +597,8 @@ pub fn history_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                     );
                 }));
             }
-            panel(cx, "hist-detail", light)
-                .grow(1.0)
-                .min_w(360.0)
-                .padding(24.0)
+            stage_card("hist-detail", volt(), super::fx::VOLT)
+                .padding(28.0)
                 .gap(20.0)
                 .child(
                     row()
@@ -617,8 +639,10 @@ pub fn history_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(sunk().w_full().padding(16.0).gap(6.0).child(label("What it heard")).child(text(e.raw.clone()).font(TextStyle::new(13.0, 400.0).lh(21.0)).color(c("#8F8F97")).wrap()))
                 .child(col().gap(10.0).child(label("Clean it up again as")).child(reclean))
                 .child(
-                    col()
-                        .gap(10.0)
+                    row()
+                        .w_full()
+                        .flex_wrap()
+                        .gaps(16.0, 20.0)
                         .child(meta("App", if e.app.is_empty() { "—".into() } else { format!("{} · {}", e.app, e.group) }))
                         .child(meta("Voice", if e.persona.is_empty() { e.mode.clone() } else { format!("{} · {}", e.persona, e.mode) }))
                         .child(meta("Transcriber", e.model.clone()))
@@ -643,9 +667,8 @@ pub fn history_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 Err(e) => s.toast(e.to_string(), false, tx),
             }))),
         )
-        .child(strip)
-        .child(filters)
-        .child(row().gap(36.0).flex_wrap().items_start().child(list).child(detail))
+        .child(col().w_full().gap(14.0).child(tape).child(row().justify_between().child(text("oldest").font(mono(10.5)).color(faint())).child(text("each length is one dictation · press one to load it").font(mono(10.5)).color(faint())).child(text("now").font(mono(10.5)).color(faint()))).child(detail.mt(8.0)))
+        .child(col().w_full().child(cue("This week", strip)).child(cue("Everything", col().w_full().gap(14.0).child(filters).child(list))))
 }
 
 fn chip_pill(key: &str, name: &str, on: bool, value: String) -> El {
