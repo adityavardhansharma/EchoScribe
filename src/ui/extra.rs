@@ -127,6 +127,7 @@ pub fn devices_strip(s: &Ui) -> El {
     let laptop_mic = s.mics.iter().find(|m| if s.cfg.mic.is_empty() || s.cfg.mic == "phone" { m.default } else { m.name == s.cfg.mic }).map(|m| m.label.clone()).unwrap_or_else(|| "Default input".into());
     row()
         .key("devices")
+        .mt(20.0)
         .gap(0.0)
         .items_center()
         .self_center()
