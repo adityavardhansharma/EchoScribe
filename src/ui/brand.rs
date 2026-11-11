@@ -37,95 +37,139 @@ pub fn mark(size: f32, color: Color, lit: bool) -> El {
         .child(at(el().size(8.0 * u, 8.0 * u).radius(1.5 * u).rotate(std::f32::consts::FRAC_PI_4).fill(if lit { ember() } else { color }), 52.0, 1.0))
 }
 
-/// The wordmark: the glyph and the name.
-pub fn lockup(size: f32) -> El {
-    rune::row()
-        .gap(size * 0.45)
-        .items_center()
-        .child(mark(size, ink(), true))
-        .child(rune::text("EchoScribe").font(rune::TextStyle::new(size * 0.78, 600.0).tracking(-0.3)).color(ink()))
+/// What the instrument is doing, as one colour and a few words.
+pub struct Tone {
+    pub hue: f32,
+    pub color: Color,
+    pub word: &'static str,
 }
 
-/// Home's instrument: the mark at full size, alive.
-pub fn hero(s: &Ui, light: [f32; 2], at: [f32; 2]) -> El {
+pub fn tone(s: &Ui) -> Tone {
+    match &s.phase {
+        Phase::Listening { .. } => Tone { hue: fx::EMBER, color: ember(), word: "Listening" },
+        Phase::Transcribing { .. } => Tone { hue: fx::VOLT, color: volt(), word: "Transcribing" },
+        Phase::Cleaning { .. } => Tone { hue: fx::VOLT, color: volt(), word: "Cleaning up" },
+        Phase::Working { .. } => Tone { hue: fx::VIOLET, color: violet(), word: "Working" },
+        Phase::Done { .. } => Tone { hue: fx::MINT, color: ok(), word: "Landed" },
+        Phase::Error(_) => Tone { hue: fx::RED, color: bad(), word: "Didn't work" },
+        Phase::Notice(_) => Tone { hue: fx::CREAM, color: warm(), word: "Heads up" },
+        Phase::Idle if !s.cfg.enabled => Tone { hue: fx::CREAM, color: faint(), word: "Off" },
+        Phase::Idle => Tone { hue: fx::CREAM, color: ok(), word: "Ready" },
+    }
+}
+
+/// Bars each side of the disc.
+const WING: usize = 28;
+
+/// Home's instrument: a glass disc in a chrome bezel, with your voice running through it.
+/// The waveform passes behind the glass (which bends it); flames rise off the disc while you
+/// speak, charge runs round it while the words are worked on, and sparks fly when they land.
+pub fn hero(s: &Ui, headline: String, sub: String) -> El {
     let listening = s.listening();
     let working = matches!(s.phase, Phase::Transcribing { .. } | Phase::Cleaning { .. } | Phase::Working { .. });
-    let (w, h) = (128.0, 196.0);
-    // The capsule: dark glass lit from wherever the cursor (the light) is.
-    let (dx, dy) = (light[0] - at[0], light[1] - at[1]);
-    let d = (dx * dx + dy * dy).sqrt().max(1.0);
-    let (hx, hy) = (0.5 + dx / d * 0.3, 0.42 + dy / d * 0.25);
-    let mut capsule = el()
+    let failed = matches!(s.phase, Phase::Error(_));
+    let t = tone(s);
+    let level = s.levels.last().copied().unwrap_or(0.0);
+    let (disc, pad) = (132.0, 44.0);
+    let bx = disc + pad * 2.0;
+    let top = 28.0;
+
+    // The waveform: the newest sound is at the disc and older sound runs out to both sides.
+    let n = s.levels.len();
+    let mut wings = rune::row().key("wings").h(120.0).gap(8.0).items_center().justify_center().pin(Some(0.0), Some(top + bx / 2.0 - 60.0), Some(0.0), None).inert();
+    for i in 0..(WING * 2 + 1) {
+        let d = (i as i32 - WING as i32).unsigned_abs() as usize;
+        let far = d as f32 / WING as f32;
+        let (h, col) = if listening || working {
+            let lv = s.levels.get(n.saturating_sub(1 + d)).copied().unwrap_or(0.0);
+            let h = 4.0 + lv * 92.0 * (1.0 - far.powf(1.5) * 0.65);
+            (h, if listening { ember().alpha(1.0 - far * 0.8) } else { volt().alpha(0.7 - far * 0.55) })
+        } else {
+            let rest = ((d as f32 * 0.9).sin() * (d as f32 * 0.37).cos()).abs();
+            (4.0 + rest * 26.0 * (1.0 - far), white(0.16 - far * 0.12))
+        };
+        let mut b = el().w(3.0).h(h).radius(1.5).fill(col).motion(rune::Spring::new(0.14 + d as f32 * 0.004, 0.12));
+        if listening {
+            b = b.linear_gradient(0.0, [(0.0, ember().alpha(1.0 - far * 0.8)), (0.5, c("#FFE2C8").alpha(1.0 - far * 0.85)), (1.0, ember().alpha(1.0 - far * 0.8))]);
+        }
+        wings = wings.child(b);
+    }
+
+    // Slots the size of the disc, stacked: light and fire under it, glass, then the bezel and
+    // whatever crackles over it.
+    let slot = |mark: u32, data: [f32; 4], bleed: f32| effect(mark).effect_data(data).effect_bleed(bleed).size(disc, disc).radius(disc / 2.0).absolute(pad, pad).inert();
+    let mut stack = el().key("orb-box").size(bx, bx);
+    stack = stack.child(if listening {
+        slot(fx::GLOW, [1.0, t.hue, level, 22.0], 90.0)
+    } else if working || failed {
+        slot(fx::BEAT, [if failed { 1.0 } else { 0.0 }, t.hue, 0.7, 34.0], 60.0)
+    } else {
+        slot(fx::HALO, [fx::CREAM, 0.34, 20.0, 0.0], 70.0)
+    });
+    if listening {
+        stack = stack.child(slot(fx::FIRE, [level, fx::EMBER, 86.0, 14.0], 110.0));
+    }
+    let face = el()
         .key("orb")
         .role("button")
         .label(if listening { "Send" } else { "Dictate" })
         .focusable(true)
-        .size(w, h)
-        .radius(w / 2.0)
-        .fill(c("#0C0C0E"))
-        .radial_gradient([hx, hy], h * 0.9, [(0.0, white(0.10)), (0.35, white(0.03)), (1.0, Color::TRANSPARENT)])
-        .border(1.5, if listening { ember().alpha(0.85) } else { white(0.14) })
-        .box_shadow(rune::Shadow { x: -dx / d * 18.0, y: -dy / d * 18.0 + 14.0, blur: 48.0, spread: 0.0, color: black(0.85), inset: false })
-        .box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: white(0.16), inset: true })
-        .clip_rounded(w / 2.0)
-        .motion(MORPH)
-        .press_scale(0.97)
+        .size(disc, disc)
+        .radius(disc / 2.0)
+        .absolute(pad, pad)
+        .box_shadow(rune::Shadow { x: 0.0, y: 18.0, blur: 44.0, spread: 0.0, color: black(0.7), inset: false })
+        .press_scale(0.95)
         .on_press(|s: &mut Ui| {
             if s.listening() {
                 s.send(Cmd::Stop)
             } else {
                 s.send(Cmd::Start { model: None, slot: None })
             }
-        });
-    if listening {
-        capsule = capsule.radial_gradient([0.5, 1.0], h, [(0.0, ember().alpha(0.45)), (0.55, ember().alpha(0.12)), (1.0, Color::TRANSPARENT)]);
+        })
+        .child(fx_layer(fx::LENS, [0.0, 26.0, 22.0, 0.0]).effect_backdrop(true).radius(disc / 2.0))
+        .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(disc / 2.0).radial_gradient([0.5, 0.5], disc / 2.0, [(0.0, black(0.5)), (0.6, black(0.28)), (1.0, black(0.05))]).inert())
+        .child(rune::row().w_full().h_full().center().inert().child(mark(50.0, if listening { c("#FFE9DC") } else { ink() }, true)))
+        // The bezel: a tube of liquid metal that turns gold while it hears you.
+        .child(effect(fx::METAL).effect_data([if listening { 1.0 } else { 0.0 }, 7.0, if listening || working { 1.0 } else { 0.0 }, 0.0]).size(disc + 12.0, disc + 12.0).radius(disc / 2.0 + 6.0).absolute(-6.0, -6.0).inert());
+    stack = stack.child(face);
+    if working {
+        stack = stack.child(slot(fx::BOLT, [1.0, t.hue, 0.45, 0.0], 40.0));
     }
-    // The waveform inside: your live levels while listening, the mark's three bars at rest.
-    let n = if listening { 7 } else { 3 };
-    let levels: Vec<f32> = if listening {
-        s.levels.iter().rev().take(n).copied().collect()
-    } else {
-        vec![0.32, 0.62, 0.44]
-    };
-    let mut bars = rune::row().gap(9.0).items_center().h(h * 0.62);
-    for (i, l) in levels.iter().enumerate() {
-        let bh = (14.0 + l * (h * 0.5)).min(h * 0.6);
-        let mut b = el().w(if listening { 9.0 } else { 14.0 }).h(bh).radius(7.0).motion(rune::Spring::new(0.12 + i as f32 * 0.01, 0.15));
-        b = if listening {
-            b.fill(ember()).linear_gradient(90.0, [(0.0, c("#FFF1E4")), (0.5, c("#FFB27A")), (1.0, ember())])
-        } else if working {
-            b.fill(c("#DCE6FF").alpha(0.85))
-        } else {
-            b.fill(ink().alpha(0.85))
-        };
-        bars = bars.child(b);
-    }
-    let capsule = capsule.child(rune::row().w_full().h_full().center().child(bars));
-    // The ember above: hot while listening.
-    let spark = el()
-        .size(16.0, 16.0)
-        .radius(3.0)
-        .rotate(std::f32::consts::FRAC_PI_4)
-        .fill(if listening { c("#FFE2C8") } else { ember() })
-        .shadow(0.0, if listening { 34.0 } else { 18.0 }, ember().alpha(if listening { 0.9 } else { 0.55 }))
-        .motion(MORPH);
-    // The cradle and stand.
-    let stroke = 7.0;
-    let cradle = el().size(w + 52.0, 46.0).clip_rounded(0.0).child(el().size(w + 52.0, w + 52.0).radius((w + 52.0) / 2.0).border(stroke, white(0.16)).absolute(0.0, -(w + 52.0) + 46.0));
-    let stand = rune::col().items_center().child(el().size(stroke, 26.0).fill(white(0.16))).child(el().size(76.0, stroke).radius(stroke / 2.0).fill(white(0.16)));
+    stack = stack.child(slot(fx::RING, [fx::MINT, 0.0, 0.0, 0.0], 0.0).size(bx + 240.0, bx + 240.0).radius(bx).absolute(-120.0, -120.0)).child(slot(fx::SPARK, [fx::MINT, 22.0, 7.0, 0.0], 80.0));
 
-    // Effect slots: the aura and fire under the capsule, the arc and sparks over it.
-    let slot = |mark: u32, bleed: f32| effect(mark).effect_bleed(bleed).size(w, h).radius(w / 2.0).absolute(26.0, 30.0).inert();
-    // Fire bleeds at most 100 pt: it stays clear of the cards above.
-    el().key("orb-box")
-        .size(w + 52.0, h + 120.0)
-        .mt(56.0)
-        .self_center()
-        .child(slot(fx::GLOW, 80.0))
-        .child(slot(fx::FIRE, 100.0))
-        .child(rune::col().items_center().absolute(0.0, 0.0).w(w + 52.0).child(spark.mt(4.0)).child(el().h(10.0)).child(capsule).child(cradle.mt(-30.0)).child(stand))
-        .child(slot(fx::ARC, 24.0))
-        .child(slot(fx::SPARK, 60.0))
+    let status = rune::row().gap(8.0).items_center().child(led(Some(t.color))).child(label(t.word));
+    let hint = rune::row().gap(8.0).items_center().child(label(if listening { "Release to send" } else { "Hold to talk" })).child(keycap("Right Ctrl", listening, true));
+    let said = if listening && !s.live_text.is_empty() { s.live_text.clone() } else { sub };
+    let mut card = el()
+        .key("hero")
+        .w_full()
+        .h(388.0)
+        .radius(26.0)
+        .fill(c("#0B0B0E"))
+        .radial_gradient([0.5, 0.34], [560.0, 320.0], [(0.0, t.color.alpha(if listening { 0.2 } else { 0.07 })), (0.6, t.color.alpha(0.02)), (1.0, Color::TRANSPARENT)])
+        .border(1.0, if listening { ember().alpha(0.4) } else { white(0.07) })
+        .box_shadow(rune::Shadow { x: 0.0, y: 24.0, blur: 60.0, spread: 0.0, color: black(0.55), inset: false })
+        .box_shadow(rune::Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: white(0.07), inset: true })
+        .clip_rounded(26.0)
+        .motion(MORPH)
+        .child(fx_layer(fx::AURORA, [t.hue, if listening { 0.1 + level * 0.1 } else if working { 0.1 } else { 0.045 }, if listening || working { 1.0 } else { 0.0 }, 0.0]).radius(26.0))
+        .child(fx_layer(fx::GRAIN, [0.035, 0.0, 0.0, 0.0]).radius(26.0))
+        .child(wings)
+        .child(
+            rune::col()
+                .w_full()
+                .h_full()
+                .items_center()
+                .pt(top)
+                .child(stack)
+                .child(rune::text(headline).font(display(30.0)).color(ink()).max_lines(1).mt(-6.0))
+                .child(rune::text(said).font(rune::TextStyle::new(13.5, 400.0)).color(ink2()).max_w(620.0).max_lines(2).mt(8.0)),
+        )
+        .child(rune::row().pin(Some(22.0), Some(20.0), Some(22.0), None).justify_between().items_center().child(status).child(hint));
+    if working {
+        card = card.child(fx_layer(fx::BOLT, [0.0, t.hue, 0.6, 0.0]).radius(26.0));
+    }
+    card
 }
 
 /// The same mark as RGBA pixels, for the tray (white on transparent, with the ember lit).
