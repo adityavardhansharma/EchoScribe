@@ -173,7 +173,7 @@ fn save_note(s: &mut Ui, tx: &mut Tx) {
     s.toast("Note saved", true, tx);
 }
 
-pub fn notes_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn notes_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
     let mut list = col().key("note-list").w(320.0).gap(6.0);
     for n in &s.notes {
         let on = n.id == s.note_sel;
@@ -204,12 +204,12 @@ pub fn notes_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         list = list.child(card);
     }
     let editor = match s.notes.iter().find(|n| n.id == s.note_sel) {
-        None => panel(cx, "note-editor", light).grow(1.0).min_w(420.0).padding(28.0).child(text("Pick a note. Dictate into the scratchpad with Super Ctrl N, or drop an audio file anywhere on this window.").font(body()).color(ink3()).wrap()),
+        None => stage_card("note-editor", amber(), super::fx::CREAM).grow(1.0).min_w(420.0).padding(28.0).child(text("Pick a note. Dictate into the scratchpad with Super Ctrl N, or drop an audio file anywhere on this window.").font(body()).color(ink3()).wrap()),
         Some(n) => {
             let body_md = n.body.clone();
             let full = notes::to_markdown(n);
             let summarize_src = n.body.clone();
-            panel(cx, "note-editor", light)
+            stage_card("note-editor", amber(), super::fx::CREAM)
                 .grow(1.0)
                 .min_w(420.0)
                 .padding(28.0)
