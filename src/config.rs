@@ -96,11 +96,13 @@ pub struct Overlay {
     pub show_result: bool,
     pub fire: bool,
     pub spark: bool,
+    /// What the capsule is made of while you speak: `Inferno`, `Storm`, `Aurora` or `Minimal`.
+    pub skin: String,
 }
 
 impl Default for Overlay {
     fn default() -> Self {
-        Overlay { position: "Bottom".into(), size: "Regular".into(), wave: "Bars".into(), resting_dot: false, show_result: true, fire: false, spark: true }
+        Overlay { position: "Bottom".into(), size: "Regular".into(), wave: "Bars".into(), resting_dot: false, show_result: true, fire: false, spark: true, skin: "Inferno".into() }
     }
 }
 
