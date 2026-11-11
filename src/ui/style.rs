@@ -83,7 +83,7 @@ pub fn page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .justify_between()
         .flex_wrap()
         .child(super::pages::title("05 · Style", "Sound like you, everywhere.", "Personalities shape the words. App rules decide which one each app gets and how the text goes in."))
-        .child(col().gap(10.0).items_end().child(row().gap(8.0).items_center().child(led(Some(if pinned { warm() } else { ok() }))).child(text(now).font(small()).color(ink2()))).child(seg("style-tab", &TABS, s.style_tab, |s: &mut Ui, v: &str| {
+        .child(col().gap(10.0).items_end().child(row().gap(8.0).items_center().child(led(Some(if pinned { warm() } else { ok() }))).child(text(now).font(small()).color(ink2()))).child(stops("style-tab", &TABS, s.style_tab, |s: &mut Ui, v: &str| {
             s.style_tab = TABS.iter().find(|t| **t == v).copied().unwrap_or("Apps");
             if s.style_tab == "Apps" {
                 s.last_app = crate::engine::read_last_app();
