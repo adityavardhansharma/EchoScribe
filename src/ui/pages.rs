@@ -884,67 +884,98 @@ pub fn overlay_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
         p => p,
     };
     let fake = super::overlay::OverlayState { phase: preview_phase, levels: if s.listening() { s.levels[s.levels.len() - 22..].to_vec() } else { (0..22).map(|i| ((i as f32 * 0.9).sin() * (i as f32 * 0.37).cos()).abs() * 0.85 + 0.08).collect() }, secs: if s.listening() { 4.0 } else { 12.0 }, prefs: s.cfg.overlay.clone(), shown: true, live: String::new(), landed_at: None };
-    let mut stage_box = well().key("ov-preview").w_full().h(240.0).radius(20.0).clip_rounded(20.0);
+    let mut stage_box = well().key("ov-preview").w_full().h(260.0).radius(18.0).clip_rounded(18.0);
     for (i, w) in [60.0, 82.0, 45.0, 70.0, 90.0, 38.0, 66.0].iter().enumerate() {
         stage_box = stage_box.child(el().h(7.0).w(w * 5.0).radius(3.0).fill(c(if i % 3 == 0 { "#2E2E34" } else { "#1E1E22" })).absolute(60.0, 34.0 + i as f32 * 18.0));
     }
     let preview = stage_box.child(super::overlay::view_inner(&fake).pin(Some(0.0), if o.position == "Top" { Some(0.0) } else { None }, Some(0.0), if o.position == "Top" { None } else { Some(0.0) }));
 
-    let segs = panel(s, cx, "ov-shape", light)
-        .grow(1.0)
-        .min_w(380.0)
-        .py(8.0)
-        .child(row().px(22.0).py(12.0).child(label("Shape")))
-        .child(rule())
+    let segs = col().key("ov-shape").w_full().gap(10.0)
+        
         .child(setting("ov-pos", "Position", "Edge of the screen", seg("pos", &["Bottom", "Top"], &o.position, |s: &mut Ui, v: &str| {
             s.cfg.overlay.position = v.into();
             s.commit();
             s.push_overlay_prefs();
         })))
-        .child(rule())
+        
         .child(setting("ov-size", "Size", "Capsule height", seg("size", &["Compact", "Regular", "Large"], &o.size, |s: &mut Ui, v: &str| {
             s.cfg.overlay.size = v.into();
             s.commit();
             s.push_overlay_prefs();
         })))
-        .child(rule())
+        
         .child(setting("ov-wave", "Waveform", "What moves while you speak", seg("wave", &["Bars", "Line", "Dot only"], &o.wave, |s: &mut Ui, v: &str| {
             s.cfg.overlay.wave = v.into();
             s.commit();
             s.push_overlay_prefs();
         })))
-        .child(rule())
-        .child(setting("ov-result", "Show the result", "Widen to show the first words after typing", switch("sw-result", o.show_result, "Show the result", |s: &mut Ui| {
+        
+        .child(row().w_full().gap(10.0).flex_wrap().items_stretch().child(line("ov-result", "Show the result", "Widen to show the first words after typing", o.show_result, |s: &mut Ui| {
             s.cfg.overlay.show_result ^= true;
             s.commit();
             s.push_overlay_prefs();
-        })))
-        .child(rule())
-        .child(setting("ov-dot", "Resting dot", "Keep a small dot on screen when idle", switch("sw-dot", o.resting_dot, "Resting dot", |s: &mut Ui| {
+        })).child(line("ov-dot", "Resting dot", "Keep a small dot on screen when idle", o.resting_dot, |s: &mut Ui| {
             s.cfg.overlay.resting_dot ^= true;
             s.commit();
             s.push_overlay_prefs();
         })));
-    let fun = panel(s, cx, "ov-fun", light)
-        .grow(1.0)
-        .min_w(380.0)
-        .py(8.0)
-        .child(row().px(22.0).py(12.0).child(label("Fun mode")))
-        .child(rule())
-        .child(setting("ov-fire", "Fire while listening", "Flame height follows your voice", switch("sw-fire", o.fire, "Fire while listening", |s: &mut Ui| {
-            s.cfg.overlay.fire ^= true;
-            s.commit();
-            s.push_overlay_prefs();
-        })))
-        .child(rule())
-        .child(setting("ov-spark", "Spark edge while working", "A charged edge instead of the light sweep", switch("sw-spark", o.spark, "Spark edge", |s: &mut Ui| {
-            s.cfg.overlay.spark ^= true;
-            s.commit();
-            s.push_overlay_prefs();
-        })))
-        .child(rule())
-        .child(text("Hyprland blurs what's behind the capsule with: layerrule = blur, echoscribe-overlay").font(mono(11.5)).color(ink3()).px(22.0).py(12.0).wrap());
-    col().gap(40.0).child(title("06 · Overlay", "The light you see while you speak.", "A glass capsule at the edge of the screen that glows onto whatever is behind it. It never takes focus.")).child(preview).child(row().gap(24.0).flex_wrap().items_start().child(segs).child(fun))
+    // Four live capsules, each burning in its own skin. Press one to wear it.
+    let mut fun = row().key("ov-fun").w_full().flex_wrap().gap(12.0).items_stretch();
+    for (name, blurb) in [
+        ("Inferno", "Flames as tall as your voice is loud, with embers."),
+        ("Storm", "Lightning crawls the edge and forks when you get loud."),
+        ("Aurora", "A halo of colour flows round it and swells with you."),
+        ("Minimal", "Dark glass and a soft light. Easiest on the GPU."),
+    ] {
+        let on = o.skin == name;
+        let mut prefs = s.cfg.overlay.clone();
+        prefs.skin = name.to_string();
+        prefs.position = "Bottom".into();
+        prefs.size = "Regular".into();
+        let demo = super::overlay::OverlayState {
+            phase: Phase::Listening { model: s.cfg.model.clone(), near_cap: false, mode: crate::engine::Mode::Dictate, app: name.to_string(), persona: "live".into(), locked: false, paused: false, code: false, phone: false },
+            levels: (0..22).map(|i| ((i as f32 * 0.9 + name.len() as f32).sin() * (i as f32 * 0.37).cos()).abs() * 0.8 + 0.12).collect(),
+            secs: 7.0,
+            prefs,
+            shown: true,
+            live: String::new(),
+            landed_at: None,
+        };
+        let pick = name.to_string();
+        let k = format!("skin-{name}");
+        let k2 = k.clone();
+        let mut tile = col()
+            .key(k.clone())
+            .role("radio")
+            .label(name)
+            .checked(on)
+            .grow(1.0)
+            .min_w(330.0)
+            .radius(22.0)
+            .fill(c("#070709"))
+            .border(1.0, if on { ember().alpha(0.55) } else { white(0.06) })
+            .box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: if on { 34.0 } else { 0.0 }, spread: 0.0, color: ember().alpha(if on { 0.22 } else { 0.0 }), inset: false })
+            .clip_rounded(22.0)
+            .motion(MORPH)
+            .press_scale(0.97)
+            .on_press(move |s: &mut Ui| {
+                super::fx::touch(&k2);
+                s.cfg.overlay.skin = pick.clone();
+                s.commit();
+                s.push_overlay_prefs();
+            })
+            .child(el().w_full().h(150.0).inert().child(super::overlay::view_inner(&demo).pin(Some(0.0), None, Some(0.0), Some(0.0)).h(150.0)))
+            .child(
+                row().px(18.0).pb(16.0).gap(10.0).items_start().child(voice(&k, on).mt(1.0)).child(
+                    col().grow(1.0).min_w(0.0).gap(3.0).child(text(name).font(TextStyle::new(15.0, 600.0)).color(if on { ink() } else { ink2() })).child(text(blurb).font(small()).color(ink3()).wrap()),
+                ),
+            );
+        if super::fx::touched(&k) {
+            tile = tile.child(fx_layer(super::fx::TOUCH, [super::fx::EMBER, 1.0, 0.0, 0.0]).radius(22.0));
+        }
+        fun = fun.child(tile);
+    }
+    col().gap(40.0).child(title("06 · Overlay", "The light you see while you speak.", "A glass capsule at the edge of the screen that glows onto whatever is behind it. It never takes focus.")).child(preview).child(col().w_full().child(cue("Skin", fun)).child(cue("Shape", segs)))
 }
 
 pub fn import_legacy(s: &mut Ui, tx: &mut Tx) {
