@@ -834,23 +834,18 @@ pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         ("a-indic", "Dictate with the Indic model", "Tap to start, tap to send", &["Super", "Ctrl", "X"]),
         ("a-cancel", "Cancel", "Drops the recording; nothing is typed", &["Esc"]),
     ];
-    let mut list = panel(s, cx, "actions", light).grow(1.5).min_w(480.0).py(8.0).child(row().px(22.0).py(12.0).child(label("Actions")));
+    let mut list = col().key("actions").w_full().gap(8.0);
     for (key, t, d, keys) in acts {
         let mut caps = row().gap(4.0);
         for k in keys {
             caps = caps.child(keycap(k, false, false));
         }
-        list = list.child(rule()).child(setting(key, t, d, caps));
+        list = list.child(setting(key, t, d, caps));
     }
 
     let min = s.cfg.min_ms;
     let cap = s.cfg.max_seconds;
-    let feel = panel(s, cx, "feel", light)
-        .grow(1.0)
-        .min_w(340.0)
-        .padding(22.0)
-        .gap(20.0)
-        .child(label("Feel"))
+    let feel = col().key("feel").w_full().max_w(520.0).gap(20.0)
         .child(col().gap(12.0).child(row().justify_between().child(text("Ignore taps under").font(body()).color(ink())).child(text(format!("{min} ms")).font(mono(12.5)).color(ink()))).child(slider("min-ms", (min as f32 - 100.0) / 900.0, 300.0, |s: &mut Ui, t| {
             let v = ((100.0 + t * 900.0) / 50.0).round() as u32 * 50;
             if v != s.cfg.min_ms {
@@ -877,12 +872,12 @@ pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .child(col().gap(4.0).pt(8.0).child(label("Window rules")).child(text("Add these to your Hyprland config so the actions palette floats in the centre and the overlay gets real glass.").font(small()).color(c("#8F8F97")).wrap()))
         .child(well().w_full().padding(16.0).child(text(hypr::RULES).font(mono(11.5).lh(19.0)).color(c("#8F8F97")).selectable(true)));
 
-    col().gap(44.0).child(title("05 · Hotkeys", "Keys that listen.", "Bound keys glow from underneath. EchoScribe writes the Hyprland bindings for you.")).child(board).child(row().gap(24.0).flex_wrap().items_start().child(list).child(feel)).child(bindings)
+    col().gap(44.0).child(title("05 · Hotkeys", "Keys that listen.", "Bound keys glow from underneath. EchoScribe writes the Hyprland bindings for you.")).child(col().w_full().child(cue("Keyboard", board)).child(cue("Actions", list)).child(cue("Feel", feel)).child(cue("Hyprland", bindings)))
 }
 
 // ---------------------------------------------------------------- Overlay settings
 
-pub fn overlay_page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn overlay_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
     let o = &s.cfg.overlay;
     let preview_phase = match s.phase.clone() {
         Phase::Idle => Phase::Listening { model: s.cfg.model.clone(), near_cap: false, mode: crate::engine::Mode::Dictate, app: "Slack".into(), persona: "Casual chat".into(), locked: false, paused: false, code: false, phone: false },
