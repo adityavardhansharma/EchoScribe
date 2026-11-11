@@ -4,6 +4,7 @@
 //! `echoscribe start|stop|toggle|cancel|open|quit` are what the Hyprland binds call.
 
 mod a11y;
+mod appicon;
 mod applog;
 mod audio;
 mod autostart;
