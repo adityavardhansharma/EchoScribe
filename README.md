@@ -64,8 +64,12 @@ Hold Right Ctrl, speak, it writes. Cloud dictation for Hyprland/Omarchy, built w
 - **Advanced**: "What left this machine" (every network call: where, why, how much, which
   context — never the content), the app log, diagnostics (`echoscribe doctor`), settings
   export/import.
-- **The overlay**: a layer-shell glass capsule that glows onto your screen: ember while
-  listening, white while working, green when typed. Optional fire and spark edges.
+- **The overlay**: a layer-shell capsule of dark glass in a liquid-metal bezel, in four skins:
+  Inferno (flames as tall as your voice is loud), Storm (lightning on its edge), Aurora (a
+  flowing halo) and Minimal. It charges blue while it works and throws sparks when the words land.
+- **The window**: a fader rail (a bead of chrome slides to the page you're on), a floating glass
+  console with a live level meter, and Home's instrument: a glass disc your waveform runs
+  through, with real fire, lightning and sparks from [rune-fx](https://github.com/anomalyco/rune).
 
 ## Build
 
