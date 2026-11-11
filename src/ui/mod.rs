@@ -743,16 +743,30 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         Page::Settings => extra::settings(s, cx, light),
         Page::Advanced => advanced::page(s, cx, light),
     };
-    let mut root = col()
-        .key("stage")
-        .w_full()
+    // The page is a rounded slab set into the chassis, framed by a hairline of liquid metal
+    // that ripples when the pointer moves. No straight seams anywhere.
+    let main = col()
+        .key("main")
+        .grow(1.0)
+        .min_w(0.0)
         .h_full()
-        .fill(stage())
-        .clip_rounded(0.0)
-        .on_pointer_move(on_move)
-        .on_drop_files(on_drop)
+        .radius(26.0)
+        .fill(c("#0C0C0F"))
+        .gradient(c("#111114"), c("#0A0A0C"))
+        .box_shadow(rune::Shadow { x: 0.0, y: 20.0, blur: 50.0, spread: 0.0, color: black(0.6), inset: false })
+        .clip_rounded(26.0)
+        .child(
+            // The page's own weather: two pools of its colour and a slow aurora across the top.
+            el().key(format!("air-{:?}", s.page))
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .radial_gradient([0.12, 0.0], [620.0, 420.0], [(0.0, page_light(s.page).1.alpha(0.2)), (0.55, page_light(s.page).1.alpha(0.04)), (1.0, Color::TRANSPARENT)])
+                .transition(rune::Transition::opacity())
+                .inert()
+                .child(el().pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radial_gradient([0.95, 1.0], [560.0, 380.0], [(0.0, violet().alpha(0.1)), (1.0, Color::TRANSPARENT)]).inert())
+                .child(fx_layer(fx::GRAIN, [0.03, 0.0, 0.0, 0.0])),
+        )
         .child(glow)
-        .child(header(s))
+        .child(topbar(s))
         .child(busy_bar(s))
         .child(
             col()
@@ -761,23 +775,37 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                 .grow(1.0)
                 .min_h(0.0)
                 .scroll(rune::ScrollSpec { stick_bottom: false })
-                .child(col().key(format!("page-{:?}", s.page)).w_full().max_w(1280.0).self_center().px(48.0).pt(8.0).pb(120.0).gap(40.0).transition(rune::Transition::opacity()).child(page)),
+                .child(col().key(format!("page-{:?}", s.page)).w_full().max_w(1120.0).self_center().px(36.0).pt(16.0).pb(56.0).gap(32.0).transition(rune::Transition::opacity()).child(page)),
         )
-        .child(row().key("dock-wrap").w_full().pin(Some(0.0), None, Some(0.0), Some(22.0)).justify_center().child(dock(s)));
+        .child(fx_layer(fx::METAL, [0.0, 1.2, 0.0, 0.0]).radius(26.0));
+    let mut root = row()
+        .key("stage")
+        .w_full()
+        .h_full()
+        .fill(c("#050506"))
+        .padding(10.0)
+        .gap(10.0)
+        .clip_rounded(0.0)
+        .on_pointer_move(on_move)
+        .on_drop_files(on_drop)
+        .child(rail(s))
+        .child(main);
     if let Some((msg, good)) = &s.toast {
         root = root.child(
             row()
                 .key("toast")
-                .pin(None, Some(70.0), Some(28.0), None)
+                .pin(None, None, Some(24.0), Some(24.0))
                 .gap(10.0)
                 .items_center()
-                .px(14.0)
-                .py(11.0)
-                .radius(13.0)
-                .fill(c("#18181B").alpha(0.92))
-                .border(1.0, if *good { white(0.09) } else { bad().alpha(0.3) })
-                .shadow(16.0, 36.0, black(0.7))
-                .transition(rune::Transition::offset(0.0, -10.0))
+                .pl(14.0)
+                .pr(10.0)
+                .py(10.0)
+                .radius(14.0)
+                .fill(c("#17171B"))
+                .gradient(c("#1D1D22"), c("#141417"))
+                .border(1.0, if *good { white(0.1) } else { bad().alpha(0.35) })
+                .shadow(16.0, 40.0, black(0.65))
+                .transition(rune::Transition::offset(0.0, 12.0))
                 .on_press(|s: &mut Ui| s.toast = None)
                 .child(led(Some(if *good { ok() } else { bad() })))
                 .child(text(msg.clone()).font(rune::TextStyle::new(13.0, 400.0)).color(ink()).max_w(380.0).wrap())
@@ -791,15 +819,15 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
                         .ml(6.0)
                         .center()
                         .radius(8.0)
-                        .fill(warm().alpha(0.12))
-                        .hover(warm().alpha(0.2))
+                        .fill(ember().alpha(0.14))
+                        .hover(ember().alpha(0.24))
                         .on_press(|s: &mut Ui| {
                             if let Some(f) = s.undo.take() {
                                 f(s);
                             }
                             s.toast = None;
                         })
-                        .child(text("Undo").font(rune::TextStyle::new(12.5, 600.0)).color(warm()))
+                        .child(text("Undo").font(rune::TextStyle::new(12.5, 600.0)).color(amber()))
                 } else {
                     el()
                 }),
@@ -817,16 +845,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     root
 }
 
-
-/// What the window's effects show now.
+/// What the window's effects need besides each slot's own data.
 pub fn mood(s: &Ui) -> fx::Mood {
-    fx::Mood {
-        listening: s.listening() && s.page == Page::Home,
-        working: matches!(s.phase, Phase::Transcribing { .. } | Phase::Cleaning { .. } | Phase::Working { .. }) && s.page == Page::Home,
-        level: s.levels.last().copied().unwrap_or(0.0),
-        landed: fx::since(s.landed_at).filter(|_| s.page == Page::Home),
-        calm: s.cfg.reduce_motion,
-        fire: true,
-        arcs: true,
-    }
+    fx::Mood { landed: fx::since(s.landed_at), calm: s.cfg.reduce_motion, stir: s.last_move.elapsed().as_secs_f32() < 1.6 || !matches!(s.phase, Phase::Idle) }
 }
