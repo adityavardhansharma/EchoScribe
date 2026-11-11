@@ -774,7 +774,7 @@ fn snippets(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .child(area("Text", multi(&s.n_text, "n-text", "Flat 12, Green Park…", |s| &mut s.n_text), 120.0))
         .child(text("Inserted exactly as written: no cleanup, no personality. Line breaks follow the app's rule.").font(small()).color(ink3()).wrap())
         .child(row().justify_end().child(button_primary("n-add", "Add snippet", add_snippet)));
-    col().gap(36.0).child(row().gap(24.0).items_start().flex_wrap().child(list).child(add)).child(templates(s, cx, light))
+    col().w_full().child(cue("Snippets", list)).child(cue("New snippet", add)).child(templates(s, cx, light))
 }
 
 fn add_template(s: &mut Ui, tx: &mut Tx) {
