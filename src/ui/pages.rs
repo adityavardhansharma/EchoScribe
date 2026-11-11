@@ -253,7 +253,12 @@ fn provider_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2], p: &'static str) -> El {
     } else {
         sunk().key(key.clone()).radius(22.0)
     };
-    card = card.w(270.0).padding(22.0).gap(16.0);
+    card = card.grow(1.0).min_w(340.0).padding(22.0).gap(14.0);
+    if present {
+        // Plugged in: a hairline of charge crawls its edge (red if the key was rejected).
+        let hue = if matches!(f.state, KeyState::Bad(_)) { super::fx::RED } else if matches!(f.state, KeyState::Checking) { super::fx::VOLT } else { super::fx::EMBER };
+        card = card.child(fx_layer(super::fx::BOLT, [if matches!(f.state, KeyState::Checking) { 1.0 } else { 0.0 }, hue, 0.5, 0.0]).effect_bleed(20.0).radius(22.0));
+    }
     if matches!(f.state, KeyState::Checking) {
         card = card.border(1.0, c("#BFD3FF").alpha(0.7)).shadow(0.0, 24.0, c("#9EC0FF").alpha(0.35));
     }
@@ -299,7 +304,7 @@ fn provider_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2], p: &'static str) -> El {
             }));
     }
     card.child(row().justify_between().items_center().child(label(role)).child(row().gap(7.0).items_center().child(led(dot)).child(text(state).font(small()).color(ink2()).max_w(150.0).max_lines(1))))
-        .child(text(mono_letters).font(display(96.0)).color(if present { c("#D8D8DE") } else { c("#1E1E22") }))
+        .child(row().size(52.0, 52.0).center().radius(16.0).fill(c("#1A1A1F")).border(1.0, white(0.08)).child(if present { fx_layer(super::fx::METAL, [0.0, 4.0, 0.0, 0.0]).radius(16.0) } else { el() }).child(text(mono_letters).font(display(18.0)).color(if present { ink() } else { faint() })))
         .child(col().gap(4.0).child(text(providers::label(p)).font(TextStyle::new(20.0, 400.0).tracking(-0.4)).color(if present { ink() } else { ink2() })).child(text(caps).font(mono(11.5)).color(ink3())))
         .child(field)
         .child(actions)
@@ -326,10 +331,11 @@ fn save_key(s: &mut Ui, p: &'static str, tx: &mut Tx) {
 }
 
 pub fn providers(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
-    let mut cards = row().key("cards").gap(24.0).flex_wrap().items_start();
+    let mut cards = row().key("cards").gap(16.0).flex_wrap().items_start();
     for (i, p) in secrets::PROVIDERS.iter().enumerate() {
         let c = provider_card(s, cx, light, p);
-        cards = cards.child(if i % 2 == 1 { c.mt(44.0) } else { c });
+        let _ = i;
+        cards = cards.child(c);
     }
     let mut vault = panel(s, cx, "vault", light).w_full().padding(22.0).gap(14.0);
     vault = vault.child(
@@ -354,7 +360,7 @@ pub fn providers(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(button("reimport", "Import them", |s: &mut Ui, _| s.onboarding = true)),
         );
     }
-    col().gap(40.0).child(title("02 · Providers", "Who listens.", "Each provider is a key you hold. Lit means connected; a sunk card has no key yet.")).child(cards).child(vault)
+    col().gap(40.0).child(title("02 · Providers", "Who listens.", "Each provider is a key you hold. Lit means connected; a sunk card has no key yet.")).child(col().w_full().child(cue("Keys", cards)).child(cue("Vault", vault)))
 }
 
 // ---------------------------------------------------------------- Models
