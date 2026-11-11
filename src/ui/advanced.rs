@@ -36,7 +36,7 @@ pub fn page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             row()
                 .gap(10.0)
                 .items_center()
-                .child(seg("adv-tab", &TABS, s.adv_tab, |s: &mut Ui, v: &str| {
+                .child(stops("adv-tab", &TABS, s.adv_tab, |s: &mut Ui, v: &str| {
                     s.adv_tab = TABS.iter().copied().find(|t| *t == v).unwrap_or("Network");
                 }))
                 .child(button("adv-refresh", "Refresh", |s: &mut Ui, _| refresh(s)))
