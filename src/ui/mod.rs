@@ -237,6 +237,8 @@ pub struct Ui {
     pub hotkeys_ok: bool,
     /// When the last words landed (the spark burst).
     pub landed_at: Option<std::time::Instant>,
+    /// When the pointer last moved over the window (resting metal ripples for a moment after).
+    pub last_move: std::time::Instant,
 }
 
 impl Ui {
@@ -260,7 +262,7 @@ impl Ui {
         Ui {
             page: Page::Home,
             light: [420.0, 160.0],
-            light_live: Live::new([420.0 - 700.0, 160.0 - 700.0]),
+            light_live: Live::new([420.0 - 450.0, 160.0 - 450.0]),
             history: history::load(cfg.history_days),
             engine: None,
             handle: None,
@@ -337,6 +339,7 @@ impl Ui {
             shortcuts_open: false,
             hotkeys_ok: hotkeys_ok(),
             landed_at: None,
+            last_move: std::time::Instant::now() - std::time::Duration::from_secs(60),
             cfg,
         }
     }
