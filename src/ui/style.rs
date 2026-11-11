@@ -139,36 +139,75 @@ fn save_rule(s: &mut Ui, tx: &mut Tx) {
     s.toast("Rule saved", true, tx);
 }
 
+/// An app as a chip: its logo, its name, and the voice it gets.
 fn rule_row(s: &Ui, r: &AppRule) -> El {
     let on = s.sel_rule == r.id;
     let persona = if r.personality.is_empty() { "Default".to_string() } else { s.cfg.persona(&r.personality).name };
-    let matcher = match (r.class.is_empty(), r.title.is_empty()) {
-        (true, true) => "anything else".to_string(),
-        (false, true) => format!("class ~ {}", r.class),
-        (true, false) => format!("title ~ {}", r.title),
-        (false, false) => format!("{} · {}", r.class, r.title),
-    };
     let id = r.id.clone();
-    let mut row_el = row()
-        .key(format!("rule-{}", r.id))
+    let query = r.class.split('|').next().unwrap_or("").to_string();
+    let k = format!("rule-{}", r.id);
+    let k2 = k.clone();
+    let mut chip = row()
+        .key(k.clone())
         .role("button")
         .label(r.name.clone())
-        .px(20.0)
-        .py(13.0)
-        .gap(14.0)
+        .grow(1.0)
+        .min_w(210.0)
+        .max_w(320.0)
+        .h(56.0)
+        .pl(10.0)
+        .pr(14.0)
+        .gap(12.0)
         .items_center()
+        .radius(18.0)
         .motion(SNAP)
-        .on_press(move |s: &mut Ui| select_rule(s, &id))
-        .child(text(r.group.to_uppercase()).font(TextStyle::new(10.0, 500.0).mono().tracking(1.2)).color(if on { warm() } else { faint() }).w(74.0))
-        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text(r.name.clone()).font(TextStyle::new(14.0, 500.0)).color(ink()).max_lines(1)).child(text(matcher).font(mono(11.0)).color(ink3()).max_lines(1)))
-        .child(tag(&persona, false))
-        .child(tag(&r.output, false))
-        .child(led(if r.auto_send { Some(warm()) } else { None }));
-    row_el = if on { row_el.fill(warm().alpha(0.05)) } else { row_el.hover(white(0.03)) };
-    row_el
+        .press_scale(0.96)
+        .on_press(move |s: &mut Ui| {
+            super::fx::touch(&k2);
+            select_rule(s, &id)
+        })
+        .child(badge(&r.name, &query, 36.0))
+        .child(col().grow(1.0).min_w(0.0).gap(1.0).child(text(r.name.clone()).font(TextStyle::new(13.5, 600.0)).color(if on { ink() } else { ink2() }).max_lines(1)).child(text(format!("{persona} · {}", r.output)).font(small()).color(ink3()).max_lines(1)));
+    if r.auto_send {
+        chip = chip.child(led(Some(ember())));
+    }
+    chip = if on { chip.fill(white(0.075)).border_gradient(1.0, ember().alpha(0.6), white(0.05)) } else { chip.fill(white(0.02)).border(1.0, white(0.05)).hover(white(0.04)) };
+    if super::fx::touched(&k) {
+        chip = chip.child(fx_layer(super::fx::TOUCH, [super::fx::EMBER, 0.0, 0.0, 0.0]).radius(18.0));
+    }
+    chip
 }
 
-fn apps(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+/// A sentence in a personality's voice, so you can hear it before you pick it.
+pub fn sample(p: &Personality) -> String {
+    if let Some((_, out)) = p.examples.first().filter(|e| !e.1.trim().is_empty()) {
+        return out.clone();
+    }
+    let mut t = if p.language == "Hinglish" {
+        "Hey, deck Friday se pehle bhej dena, review ke liye chahiye.".to_string()
+    } else if p.length == "Tighten" {
+        match p.formality {
+            0 | 1 => "hey send me the deck before friday".to_string(),
+            2 => "Send me the deck before Friday for the review.".to_string(),
+            _ => "Please send me the deck before Friday for the review.".to_string(),
+        }
+    } else {
+        match p.formality {
+            0 | 1 => "hey can you send me the deck before friday, need it for the review".to_string(),
+            2 => "Hey, can you send me the deck before Friday? I need it for the review.".to_string(),
+            _ => "Could you please send me the deck before Friday? I need it for the review.".to_string(),
+        }
+    };
+    if p.caps.eq_ignore_ascii_case("lowercase") {
+        t = t.to_lowercase();
+    }
+    if p.emoji {
+        t.push_str(" :)");
+    }
+    t
+}
+
+fn apps(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
     let app = &s.last_app;
     let matched_rule = s.cfg.rule_for(&app.class, &app.title);
     let persona = s.cfg.persona_for(&matched_rule);
@@ -177,43 +216,74 @@ fn apps(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     let has_app = !app.class.is_empty();
     let matched = matched_rule.id != "default";
     let (class_c, title_c) = (app.class.clone(), app.title.clone());
-    let now = panel(s, cx, "now", light)
-        .w(380.0)
-        .padding(24.0)
-        .gap(16.0)
-        .child(label("Last app you dictated into"))
-        .child(text(if has_app { letters } else { "—".into() }).font(display(84.0)).color(c("#D8D8DE")))
-        .child(col().gap(4.0).child(text(if has_app { label_txt.clone() } else { "Nothing yet".into() }).font(TextStyle::new(22.0, 400.0).tracking(-0.5)).color(ink())).child(text(if has_app { format!("{} · {}", app.class, app.title) } else { "Dictate once and it shows up here.".into() }).font(mono(11.0)).color(ink3()).max_lines(2)))
-        .child(row().gap(6.0).flex_wrap().child(tag(&format!("→ {}", matched_rule.name), matched)).child(tag(&persona.name, false)).child(tag(&matched_rule.output, false)).child(tag(&matched_rule.newline, false)))
-        .child(if matched {
-            let id = matched_rule.id.clone();
-            button("now-edit", "Edit its rule", move |s: &mut Ui, _| select_rule(s, &id))
-        } else {
-            button_primary("now-make", "Make a rule for this app", move |s: &mut Ui, tx| {
-                let name = if has_app { crate::context::App { class: class_c.clone(), title: title_c.clone() }.label() } else { "New app".into() };
-                let r = AppRule { id: slug(&name), name: name.clone(), class: class_c.to_lowercase(), ..AppRule::default() };
-                let id = r.id.clone();
-                s.cfg.rules.insert(0, r);
-                s.commit();
-                select_rule(s, &id);
-                s.toast(format!("Rule for {name} created"), true, tx);
-            })
-        });
+    let _ = letters;
+    // The stage: the app you were just in, its real logo, and how you sound there.
+    let voice_line = sample(&persona);
+    let caret = el().w(2.0).h(26.0).radius(1.0).fill(ember()).shadow(0.0, 12.0, ember().alpha(0.8)).mb(5.0).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.15, 1.0));
+    let now = stage_card("now", violet(), super::fx::VIOLET).child(
+        row()
+            .w_full()
+            .padding(28.0)
+            .gap(28.0)
+            .items_center()
+            .flex_wrap()
+            .child(
+                col()
+                    .w(220.0)
+                    .gap(14.0)
+                    .child(badge(&label_txt, &app.class, 84.0))
+                    .child(col().gap(3.0).child(label("Last app you spoke into")).child(text(if has_app { label_txt.clone() } else { "Nothing yet".into() }).font(display(24.0)).color(ink())).child(text(if has_app { app.class.clone() } else { "Dictate once and it shows up here.".into() }).font(mono(11.0)).color(ink3()).max_lines(1))),
+            )
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(320.0)
+                    .gap(14.0)
+                    .child(row().gap(8.0).items_center().child(led(Some(violet()))).child(label(&format!("There you sound like · {}", persona.name))))
+                    .child(row().items_end().gap(6.0).child(text(format!("“{voice_line}”")).font(TextStyle::new(24.0, 450.0).tracking(-0.4).lh(35.0)).color(ink()).wrap().grow(1.0).min_w(0.0)).child(caret))
+                    .child(
+                        row()
+                            .gap(6.0)
+                            .flex_wrap()
+                            .items_center()
+                            .child(tag(&format!("→ {}", matched_rule.name), matched))
+                            .child(tag(&matched_rule.output, false))
+                            .child(tag(&matched_rule.newline, false))
+                            .child(el().grow(1.0))
+                            .child(if matched {
+                                let id = matched_rule.id.clone();
+                                button("now-edit", "Edit its rule", move |s: &mut Ui, _| select_rule(s, &id))
+                            } else {
+                                button_primary("now-make", "Make a rule for this app", move |s: &mut Ui, tx| {
+                                    let name = if has_app { crate::context::App { class: class_c.clone(), title: title_c.clone() }.label() } else { "New app".into() };
+                                    let r = AppRule { id: slug(&name), name: name.clone(), class: class_c.to_lowercase(), ..AppRule::default() };
+                                    let id = r.id.clone();
+                                    s.cfg.rules.insert(0, r);
+                                    s.commit();
+                                    select_rule(s, &id);
+                                    s.toast(format!("Rule for {name} created"), true, tx);
+                                })
+                            }),
+                    ),
+            ),
+    );
 
-    let mut list = panel(s, cx, "rules", light).w(380.0).py(8.0).child(row().px(20.0).py(12.0).justify_between().child(label(&format!("Rules · {}", s.cfg.rules.len()))).child(button("rule-new", "New rule", |s: &mut Ui, _| {
-        let r = AppRule { id: slug("rule"), ..AppRule::default() };
-        let id = r.id.clone();
-        s.cfg.rules.push(r);
-        s.commit();
-        select_rule(s, &id);
-    })));
+    let mut list = row().key("rules").w_full().flex_wrap().gap(8.0);
     for r in &s.cfg.rules {
-        list = list.child(rule()).child(rule_row(s, r));
+        list = list.child(rule_row(s, r));
     }
-    list = list.child(rule()).child(rule_row(s, &s.cfg.default_rule));
+    list = list.child(rule_row(s, &s.cfg.default_rule)).child(
+        row().key("rule-new").role("button").label("New rule").h(56.0).px(18.0).gap(10.0).items_center().radius(18.0).border(1.0, white(0.16)).border_dash(4.0, 4.0).hover(white(0.04)).press_scale(0.96).on_press(|s: &mut Ui| {
+            let r = AppRule { id: slug("rule"), ..AppRule::default() };
+            let id = r.id.clone();
+            s.cfg.rules.push(r);
+            s.commit();
+            select_rule(s, &id);
+        }).child(text("+").font(TextStyle::new(16.0, 500.0)).color(ink2())).child(text("New rule").font(TextStyle::new(13.5, 600.0)).color(ink2())),
+    );
 
     let editor = match rule_ref(s, &s.sel_rule) {
-        None => panel(s, cx, "rule-editor", light).grow(1.0).min_w(420.0).padding(28.0).child(text("Pick a rule to edit, or make one for the app you're in.").font(body()).color(ink3())),
+        None => col().key("rule-editor").w_full().child(text("Pick a rule to edit, or make one for the app you're in.").font(body()).color(ink3())),
         Some(r) => {
             let default = r.id == "default";
             let mut personas = row().gap(8.0).flex_wrap().child(pill("rp-default".into(), "Default", r.personality.is_empty(), |s: &mut Ui| with_rule(s, |r| r.personality.clear())));
@@ -231,7 +301,7 @@ fn apps(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 _ => "Typed key by key. Works almost everywhere.",
             };
             let nl = if r.newline == "Shift+Enter" { "Line breaks press Shift+Enter, so chat apps don't send early." } else { "Line breaks press Enter." };
-            let mut ed = panel(s, cx, "rule-editor", light).grow(1.0).min_w(420.0).padding(28.0).gap(24.0);
+            let mut ed = col().key("rule-editor").w_full().gap(24.0);
             ed = ed.child(row().gap(14.0).items_end().flex_wrap().child(field("Name", input(&s.f_name, "f-name", "Slack", false, |s| &mut s.f_name).on_submit(save_rule))).child(seg("rule-group", &GROUPS, &r.group, |s: &mut Ui, v: &str| {
                 let v = v.to_string();
                 with_rule(s, move |r| r.group = v);
@@ -256,15 +326,15 @@ fn apps(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                     with_rule(s, move |r| r.newline = v);
                 })).child(text(nl).font(small()).color(ink3())))
                 .child(
-                    sunk()
+                    row()
                         .w_full()
-                        .child(setting("r-md", "Markdown", "Lists, bold and code formatting where it helps", switch("sw-r-md", r.markdown, "Markdown", |s: &mut Ui| with_rule(s, |r| r.markdown ^= true))))
-                        .child(rule())
-                        .child(setting("r-send", "Say “send it” to send", "Ends with “send it” → presses Enter after typing", switch("sw-r-send", r.auto_send, "Auto-send", |s: &mut Ui| with_rule(s, |r| r.auto_send ^= true))))
-                        .child(rule())
-                        .child(setting("r-clean", "Clean up", "Off types exactly what was heard", switch("sw-r-clean", r.cleanup, "Clean up", |s: &mut Ui| with_rule(s, |r| r.cleanup ^= true))))
-                        .child(rule())
-                        .child(setting("r-local", "Keep it on this machine", "Uses the local model and skips cloud cleanup here (password managers, work chats)", switch("sw-r-local", r.local_only, "Local only", |s: &mut Ui| with_rule(s, |r| r.local_only ^= true)))),
+                        .flex_wrap()
+                        .gap(6.0)
+                        .items_stretch()
+                        .child(line("r-md", "Markdown", "Lists, bold and code formatting where it helps", r.markdown, |s: &mut Ui| with_rule(s, |r| r.markdown ^= true)))
+                        .child(line("r-send", "Say “send it” to send", "Ends with “send it” → presses Enter after typing", r.auto_send, |s: &mut Ui| with_rule(s, |r| r.auto_send ^= true)))
+                        .child(line("r-clean", "Clean up", "Off types exactly what was heard", r.cleanup, |s: &mut Ui| with_rule(s, |r| r.cleanup ^= true)))
+                        .child(line("r-local", "Keep it on this machine", "Uses the local model and skips cloud cleanup here (password managers, work chats)", r.local_only, |s: &mut Ui| with_rule(s, |r| r.local_only ^= true))),
                 )
                 .child(field("Words for this app", input(&s.f_words, "f-words", "Kubernetes, Ravindra, PR-1123", false, |s| &mut s.f_words).on_submit(save_rule)));
             let mut foot = row().gap(10.0).justify_end();
@@ -285,7 +355,8 @@ fn apps(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             ed.child(foot.child(button_primary("rule-save", "Save", save_rule)))
         }
     };
-    row().gap(24.0).items_start().flex_wrap().child(col().gap(24.0).child(now).child(list)).child(editor)
+    let rule_name = { let n = rule_ref(s, &s.sel_rule).map(|r| r.name.clone()).unwrap_or_default(); if n.is_empty() { "Its rule".to_string() } else { format!("Rule · {n}") } };
+    col().w_full().gap(36.0).child(now).child(col().w_full().child(cue("Apps", list)).child(cue(&rule_name, editor)))
 }
 
 // ---------------------------------------------------------------- Personalities
