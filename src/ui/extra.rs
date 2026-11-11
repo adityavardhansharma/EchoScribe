@@ -22,27 +22,28 @@ fn line_input(edit: &rune::TextEdit, key: &str, ph: &str, mono_font: bool, acces
     text_input(edit, if mono_font { mono(13.0) } else { TextStyle::new(14.0, 400.0) }).key(key.to_string()).w_full().single_line().color(ink()).placeholder(ph, faint()).on_edit(access)
 }
 
-/// A settings switch bound to a config field.
+/// A line you can mute, bound to a config field.
 fn toggle(key: &str, t: &str, d: &str, on: bool, flip: fn(&mut Config)) -> El {
-    setting(key, t, d, switch(&format!("sw-{key}"), on, t, move |s: &mut Ui| {
+    line(key, t, d, on, move |s: &mut Ui| {
         flip(&mut s.cfg);
         s.commit();
-    }))
+    })
 }
 
-fn group(cx: &Cx<Ui>, light: [f32; 2], key: &str, name: &str, rows: Vec<El>) -> El {
-    let mut g = panel(cx, key, light).w_full().py(8.0).child(row().px(22.0).py(12.0).child(label(name)));
+/// One cue of the settings transcript: its lines flow across the width.
+fn group(_cx: &Cx<Ui>, _light: [f32; 2], key: &str, name: &str, rows: Vec<El>) -> El {
+    let mut b = row().key(key).w_full().flex_wrap().gap(10.0).items_stretch();
     for r in rows {
-        g = g.child(rule()).child(r);
+        b = b.child(r);
     }
-    g
+    cue(name, b)
 }
 
 // ---------------------------------------------------------------- Home banner
 
 /// Shown on Home above the pipeline: a failed dictation to retry, unsure words, the month's spend.
 pub fn home_banner(s: &Ui) -> El {
-    let mut b = row().key("banner").gap(12.0).flex_wrap().justify_center();
+    let mut b = row().key("banner").gap(12.0).flex_wrap();
     if s.can_retry {
         b = b.child(
             row()
