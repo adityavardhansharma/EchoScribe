@@ -480,13 +480,18 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(button_primary("node-go", cta, move |s: &mut Ui, _| s.page = page)),
         )
     };
-    col().gap(44.0).child(title("03 · Models", "The path your voice takes.", "Light travels left to right. Click a stage to change what happens there.")).child(col().child(rail).child(line)).child(detail)
+    col().gap(44.0).child(title("03 · Models", "The path your voice takes.", "Light travels left to right. Click a stage to change what happens there.")).child(
+            stage_card("model-stage", volt(), super::fx::VOLT)
+                .child(col().w_full().pt(34.0).pb(8.0).child(rail).child(line))
+                .child(rune::effect(super::fx::WIRE).effect_data([super::fx::VOLT, 0.25, 0.0, 0.0]).effect_bleed(30.0).pin(Some(96.0), Some(54.0), Some(96.0), None).h(24.0).inert()),
+        )
+        .child(col().w_full().child(cue("This stop", detail)))
 }
 
 // ---------------------------------------------------------------- Cleanup & words
 
 pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
-    let mut carts = row().key("carts").gap(16.0).flex_wrap().pt(10.0);
+    let mut carts = row().key("carts").gap(12.0).flex_wrap().pt(10.0);
     for (id, note, lat) in CLEANERS {
         let on = s.cfg.cleanup.engine == id;
         let prov = if id == "off" { "None".to_string() } else { providers::label(providers::provider_of(id)).to_string() };
