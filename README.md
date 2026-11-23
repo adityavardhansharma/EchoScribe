@@ -135,6 +135,7 @@ For the Omarchy bar, `echoscribe status --follow` prints the same JSON the old
 ```sh
 cargo test                                   # matcher, formatter, shortcuts, history dates
 echoscribe snap out.png providers            # headless render of a page (scenes in src/ui/mod.rs)
+echoscribe snap out.png models --size 1024x680   # the same at a tiled window's width
 ```
 
 `src/engine.rs` is the dictation state machine, `src/providers.rs` the API calls,
