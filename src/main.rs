@@ -450,6 +450,9 @@ fn run_app(open: bool) {
         .name("echoscribe-chores".into())
         .spawn(move || {
             let mut minutes = 0u64;
+            // Over 80% when last looked: warn on the way past it, once, not every minute in it.
+            let budget = config::Config::load().budget;
+            let mut over = budget > 0.0 && usage::used_fraction(budget).is_some_and(|f| f >= 0.8);
             loop {
                 std::thread::sleep(Duration::from_secs(60));
                 minutes += 1;
@@ -464,9 +467,11 @@ fn run_app(open: bool) {
                     let used = usage::used_fraction(c.budget).map(|f| format!(" · {:.0}% of budget", f * 100.0)).unwrap_or_default();
                     t.set_tooltip(format!("EchoScribe{}{used}", if c.incognito { " · incognito" } else { "" }));
                 }
-                if c.budget > 0.0 && usage::used_fraction(c.budget).is_some_and(|f| (0.8..0.81).contains(&f)) {
+                let now_over = c.budget > 0.0 && usage::used_fraction(c.budget).is_some_and(|f| f >= 0.8);
+                if now_over && !over {
                     output::notify("EchoScribe budget", "80% of this month's budget is used.");
                 }
+                over = now_over;
                 if c.health_checks && minutes % 60 == 0 {
                     sh.update(|s, _| {
                         for p in secrets::PROVIDERS {
