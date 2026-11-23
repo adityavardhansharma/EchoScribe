@@ -138,8 +138,9 @@ pub fn badge(name: &str, query: &str, size: f32) -> El {
     let r = size * 0.28;
     let mut b = row().size(size, size).center().radius(r).fill(c("#16161A")).border_gradient(1.0, white(0.2), white(0.04)).box_shadow(Shadow { x: 0.0, y: size * 0.12, blur: size * 0.3, spread: 0.0, color: black(0.5), inset: false });
     match crate::appicon::image(query).or_else(|| crate::appicon::image(name)) {
-        Some(img) => b = b.child(el().size(size * 0.72, size * 0.72).radius(size * 0.14).pixels(img.pixels())),
-        None => {
+        // A logo still decoding, or one that wouldn't decode, shows the monogram meanwhile.
+        Some(img) if img.is_ready() && img.error().is_none() => b = b.child(el().size(size * 0.72, size * 0.72).radius(size * 0.14).pixels(img.pixels())),
+        _ => {
             let letters: String = name.chars().filter(|c| c.is_alphanumeric()).take(2).collect();
             b = b.child(text(if letters.is_empty() { "?".to_string() } else { letters }).font(TextStyle::new(size * 0.36, 650.0).tracking(-size * 0.01)).color(ink2()));
         }
