@@ -59,15 +59,18 @@ pub fn run() -> Vec<Check> {
         detail: if crate::providers::local_available() { format!("{} with {}", cfg.local_bin, cfg.local_model) } else { "not set up (optional, for offline)".into() },
     });
     // Hyprland bindings.
-    let lua = crate::config::home().join(".config/hypr/echoscribe.lua");
-    let included = std::fs::read_to_string(crate::config::home().join(".config/hypr/bindings.lua")).is_ok_and(|s| s.contains("echoscribe.lua"));
+    let lua = crate::hypr::path();
+    let included = crate::hypr::installed();
     v.push(Check {
         name: "Hotkeys".into(),
         ok: Some(lua.exists() && included),
         detail: match (lua.exists(), included) {
-            (true, true) => "echoscribe.lua is written and included".into(),
-            (true, false) => "echoscribe.lua isn't included from bindings.lua yet (see Hotkeys)".into(),
-            _ => "Bindings not written yet · Hotkeys → Write bindings".into(),
+            (true, true) => match crate::hypr::errors() {
+                Some(e) => format!("loaded, but Hyprland reports: {e}"),
+                None => format!("EchoScribe owns its shortcuts · {} to talk", crate::hypr::pretty(&cfg, "dictate")),
+            },
+            (true, false) => "echoscribe.lua isn't loaded from hyprland.lua yet · run `echoscribe bindings`".into(),
+            _ => "Shortcuts not written yet · run `echoscribe bindings`".into(),
         },
     });
     // Accessibility bus.

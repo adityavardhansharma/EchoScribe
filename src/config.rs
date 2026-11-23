@@ -444,6 +444,9 @@ pub struct Config {
     /// Actions use the clipboard when nothing is selected.
     pub action_clipboard: bool,
     pub longform_minutes: u32,
+    /// Shortcuts the user changed, by action id (see `hypr::ACTS`), in Hyprland's spelling.
+    /// A missing action keeps its default; an empty string means no shortcut.
+    pub hotkeys: BTreeMap<String, String>,
 
     // Local model, privacy, money
     pub local_bin: String,
@@ -545,6 +548,7 @@ impl Default for Config {
             templates: default_templates(),
             action_clipboard: true,
             longform_minutes: 180,
+            hotkeys: BTreeMap::new(),
             local_bin: "whisper-cli".into(),
             local_model: "~/.local/share/whisper/ggml-base.en.bin".into(),
             redact: true,

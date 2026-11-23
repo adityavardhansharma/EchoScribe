@@ -726,7 +726,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .child(col().grow(1.0).min_w(300.0).child(title(
             "09 · Settings",
             if on { "Dictation is on." } else { "Dictation is off." },
-            if on { "Hold Right Ctrl anywhere to speak. Ctrl K finds any setting." } else { "Hotkeys do nothing until you switch it back on." },
+            &if on { format!("Hold {} anywhere to speak. Ctrl K finds any setting.", crate::hypr::pretty(&s.cfg, "dictate")) } else { "Hotkeys do nothing until you switch it back on.".to_string() },
         )))
         .child(big);
 
@@ -1243,10 +1243,14 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                     .child(row().gap(12.0).items_center().child(keycap("Right Alt", false, true)).child(text("hold with text selected to change it").font(small()).color(ink2())))
                     .child(row().gap(4.0).items_center().child(keycap("Super", false, false)).child(keycap("Ctrl", false, false)).child(keycap("Space", false, true)).child(text("actions palette").font(small()).color(ink2()).ml(8.0))),
             )
-            .child(text("Write the Hyprland bindings now, then add the include line from the Hotkeys page to bindings.lua.").font(small()).color(ink3()).wrap())
-            .child(row().gap(10.0).justify_end().child(button("ob-write", "Write bindings", |s: &mut Ui, tx| match crate::hypr::write() {
-                Ok(p) => s.toast(format!("Wrote {}", p.display()), true, tx),
-                Err(e) => s.toast(e.to_string(), false, tx),
+            .child(text("EchoScribe takes these keys in Hyprland when it starts, from whatever had them. Change any of them on the Hotkeys page.").font(small()).color(ink3()).wrap())
+            .child(row().gap(10.0).justify_end().child(button("ob-write", "Claim them now", |s: &mut Ui, tx| {
+                let done = crate::hypr::install(&s.cfg);
+                s.hotkeys_ok = crate::hypr::installed();
+                match done {
+                    Ok(_) => s.toast("Shortcuts are EchoScribe's", true, tx),
+                    Err(e) => s.toast(e.to_string(), false, tx),
+                }
             })).child(button_primary("ob-done", "Done", |s: &mut Ui, _| {
                 s.onboarding = false;
                 s.cfg.onboarded = true;
@@ -1265,7 +1269,7 @@ pub fn setup_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     let key = s.keys.values().any(|k| !matches!(k.state, super::KeyState::Missing | super::KeyState::Bad(_)));
     let steps: [(&str, &str, bool, fn(&mut Ui)); 5] = [
         ("Add a provider key", "Deepgram for speed, Sarvam for Hindi", key, |s| super::go(s, Page::Providers)),
-        ("Write the hotkeys", "Right Ctrl to talk, Right Alt to edit", s.hotkeys_ok, |s| super::go(s, Page::Hotkeys)),
+        ("Claim the hotkeys", "Right Ctrl to talk, Right Alt to edit", s.hotkeys_ok, |s| super::go(s, Page::Hotkeys)),
         ("Dictate once", "Hold Right Ctrl, say a sentence, let go", !s.history.is_empty(), |s| s.send(Cmd::Start { model: None, slot: None })),
         ("Teach it a word", "A name it keeps getting wrong", !s.cfg.words.is_empty(), |s| super::go(s, Page::Cleanup)),
         ("Give each app a voice", "Casual in Slack, formal in Gmail", s.cfg.persona_mode != "auto" || s.history.iter().take(30).any(|e| !e.persona.is_empty() && e.persona != "Clean"), |s| super::go(s, Page::Style)),
