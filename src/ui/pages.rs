@@ -301,12 +301,25 @@ fn provider_card(s: &Ui, _cx: &Cx<Ui>, p: &'static str) -> El {
     if present {
         actions = actions
             .child(button(&format!("test-{p}"), "Test", move |s: &mut Ui, _| s.verify_key(p)))
-            .child(button(&format!("remove-{p}"), "Remove", move |s: &mut Ui, tx| {
+            .child(danger(&format!("remove-{p}"), "Remove", move |s: &mut Ui, _| {
+                // Keys are long and often can't be shown again by the provider, so a misclick
+                // here must be recoverable: hold the old one until the toast is gone.
+                let old = secrets::get(p);
                 secrets::clear(p);
                 let k = s.keys.get_mut(p).unwrap();
                 k.masked = None;
                 k.state = KeyState::Missing;
-                s.toast(format!("{} key removed from the keyring", providers::label(p)), true, tx);
+                s.send(Cmd::Reload);
+                let Some(old) = old else { return };
+                s.toast_undo(format!("{} key removed from the keyring", providers::label(p)), move |s| {
+                    if secrets::set(p, &old).is_ok() {
+                        let k = s.keys.get_mut(p).unwrap();
+                        k.masked = Some(secrets::mask(&old));
+                        k.state = KeyState::Saved;
+                        s.send(Cmd::Reload);
+                        s.verify_key(p);
+                    }
+                });
             }));
     }
     card.child(row().justify_between().items_center().child(label(role)).child(row().gap(7.0).items_center().child(led(dot)).child(text(state).font(small()).color(ink2()).max_w(150.0).max_lines(1))))
