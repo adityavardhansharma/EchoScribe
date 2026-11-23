@@ -262,7 +262,7 @@ fn claim_hotkeys(cfg: &config::Config) {
     match hypr::install(cfg) {
         Ok(true) => applog::info("Shortcuts written and Hyprland reloaded"),
         Ok(false) => {}
-        Err(e) => applog::info(&format!("Couldn't write shortcuts: {e}")),
+        Err(e) => applog::info(format!("Couldn't write shortcuts: {e}")),
     }
 }
 
@@ -477,7 +477,7 @@ fn run_app(open: bool) {
                     output::notify("EchoScribe budget", "80% of this month's budget is used.");
                 }
                 over = now_over;
-                if c.health_checks && minutes % 60 == 0 {
+                if c.health_checks && minutes.is_multiple_of(60) {
                     sh.update(|s, _| {
                         for p in secrets::PROVIDERS {
                             if secrets::has(p) {
