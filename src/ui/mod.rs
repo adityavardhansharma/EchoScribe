@@ -734,8 +734,9 @@ fn mode_chip(key: &str, name: &str, on: bool, label_text: &str, f: fn(&mut Ui)) 
         .press_scale(0.96)
         .on_press(move |s: &mut Ui| {
             f(s);
-            // The engine saves the switch; read it back a moment later.
-            s.background(|| std::thread::sleep(std::time::Duration::from_millis(150)), |s, _| s.reload());
+            // The engine saves the switch; read it back a moment later (a timer, so the busy
+            // line doesn't flicker for it).
+            s.later(150, |s| s.reload());
         })
         .child(el().size(6.0, 6.0).radius(3.0).fill(if on { ember() } else { faint() }))
         .child(text(name.to_string()).font(rune::TextStyle::new(12.0, 500.0)).color(if on { ink() } else { ink2() }))
