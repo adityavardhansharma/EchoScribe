@@ -155,7 +155,7 @@ fn snap(args: &[String]) {
         rune_args.push("--scene".into());
         rune_args.push(scene.clone());
     }
-    rune::App::new(rune::AppSpec::<ui::Ui> { scenes: ui::SCENES, on_key: Some(ui::on_key), ..rune::AppSpec::new("EchoScribe", (1280.0, 860.0), ui::Ui::new, ui::view) })
+    rune::App::new(rune::AppSpec::<ui::Ui> { scenes: ui::SCENES, on_key: Some(ui::on_key), setup: Some(|_, w| appicon::set_waker(w)), ..rune::AppSpec::new("EchoScribe", (1280.0, 860.0), ui::Ui::new, ui::view) })
         .compositor(ui::fx::Fx::new(ui::mood))
         .args(rune_args)
         .run();
@@ -272,7 +272,7 @@ fn run_app(open: bool) {
     if sync::pull(&mut cfg) > 0 {
         let _ = cfg.save();
     }
-    let mut app = rune::App::new(rune::AppSpec::<ui::Ui> { min_size: Some((960.0, 680.0)), on_key: Some(ui::on_key), ..rune::AppSpec::new("EchoScribe", (1280.0, 860.0), ui::Ui::new, ui::view) })
+    let mut app = rune::App::new(rune::AppSpec::<ui::Ui> { min_size: Some((960.0, 680.0)), on_key: Some(ui::on_key), setup: Some(|_, w| appicon::set_waker(w)), ..rune::AppSpec::new("EchoScribe", (1280.0, 860.0), ui::Ui::new, ui::view) })
         .compositor(ui::fx::Fx::new(ui::mood))
         .modifier_keys()
         .keep_running();

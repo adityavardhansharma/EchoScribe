@@ -101,6 +101,13 @@ fn find_file(icon: &str) -> Option<PathBuf> {
     None
 }
 
+static WAKE: OnceLock<rune::Waker> = OnceLock::new();
+
+/// Hands over the window's waker, so a logo that finishes decoding redraws the window.
+pub fn set_waker(w: rune::Waker) {
+    let _ = WAKE.set(w);
+}
+
 /// The decoded logo for a window class or app name, if one exists on this machine.
 pub fn image(query: &str) -> Option<rune::Image> {
     static CACHE: OnceLock<rune::ImageCache> = OnceLock::new();
@@ -112,7 +119,13 @@ pub fn image(query: &str) -> Option<rune::Image> {
     if let Some(hit) = seen.get(query) {
         return hit.clone();
     }
-    let cache = CACHE.get_or_init(|| rune::ImageCache::new(Arc::new(|| {})));
+    let cache = CACHE.get_or_init(|| {
+        rune::ImageCache::new(Arc::new(|| {
+            if let Some(w) = WAKE.get() {
+                w();
+            }
+        }))
+    });
     let img = icon_name(query).and_then(|n| find_file(&n)).map(|p| cache.file(p, 96.0, 2.0));
     seen.insert(query.to_string(), img.clone());
     img
