@@ -409,12 +409,10 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 apply_settings(&cfg);
             }
             Cmd::Start { model, slot } => {
-                if let Some((m, at)) = armed.take() {
-                    if at.elapsed() < Duration::from_secs(4) {
-                        run_macro(&m, &cfg);
-                        flash(format!("Ran “{}”", m.phrase), &mut phase, &mut settle);
-                        continue;
-                    }
+                if let Some((m, at)) = armed.take() && at.elapsed() < Duration::from_secs(4) {
+                    run_macro(&m, &cfg);
+                    flash(format!("Ran “{}”", m.phrase), &mut phase, &mut settle);
+                    continue;
                 }
                 if let Some(r) = live.as_mut() {
                     // A press while hands-free is the "send" press.
@@ -770,11 +768,9 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 }
             }
             Cmd::Finished(r) => {
-                if let Ok((e, _)) = &r {
-                    if !cfg.incognito && e.mode != "Voice command" {
-                        history::append(e);
-                        learn::observe(&e.text);
-                    }
+                if let Ok((e, _)) = &r && !cfg.incognito && e.mode != "Voice command" {
+                    history::append(e);
+                    learn::observe(&e.text);
                 }
                 if cfg.sounds {
                     audio::blip(if r.is_ok() { "done" } else { "error" });
@@ -1019,48 +1015,46 @@ fn process(cfg: &Config, model: &str, pcm: &[i16], ctx: &Ctx, streamed: Option<S
     }
 
     // Spoken commands.
-    if cfg.voice_commands {
-        if let Some(vc) = voicecmd::parse(&raw) {
-            let done = |what: &str| Ok((entry(&used, ctx, "Voice command", what, &raw, "", "", pcm, t, Vec::new(), Landed::Done, Vec::new()), Landed::Done));
-            match vc {
-                VoiceCmd::Undo => {
-                    let n = output::undo_last();
-                    return done(&format!("Removed {n} characters"));
+    if cfg.voice_commands && let Some(vc) = voicecmd::parse(&raw) {
+        let done = |what: &str| Ok((entry(&used, ctx, "Voice command", what, &raw, "", "", pcm, t, Vec::new(), Landed::Done, Vec::new()), Landed::Done));
+        match vc {
+            VoiceCmd::Undo => {
+                let n = output::undo_last();
+                return done(&format!("Removed {n} characters"));
+            }
+            VoiceCmd::Key(k) => {
+                output::press(k);
+                return done(&format!("Pressed {k}"));
+            }
+            VoiceCmd::SelectLast => {
+                output::select_last();
+                return done("Selected the last dictation");
+            }
+            VoiceCmd::EditLast(instr) => {
+                let last = output::last_text();
+                if last.trim().is_empty() {
+                    return Err("Nothing to change yet".into());
                 }
-                VoiceCmd::Key(k) => {
-                    output::press(k);
-                    return done(&format!("Pressed {k}"));
+                let _ = me.send(Cmd::Report(Phase::Working { title: "Changing the last dictation".into(), detail: instr.clone() }));
+                output::select_last();
+                let out = providers::edit(cfg, &last, &instr, &ctx.persona, &ctx.rule)?;
+                let landed = deliver(&out, false)?;
+                return Ok((entry(&used, ctx, "Command", &out, &raw, "assistant", "", pcm, t, Vec::new(), landed, Vec::new()), landed));
+            }
+            VoiceCmd::Macro(phrase) => {
+                let Some(m) = cfg.macros.iter().find(|m| norm(&m.phrase) == phrase).cloned() else {
+                    return Err(format!("No macro called “{phrase}”"));
+                };
+                if m.confirm {
+                    let _ = me.send(Cmd::ArmMacro(m));
+                } else {
+                    run_macro(&m, cfg);
                 }
-                VoiceCmd::SelectLast => {
-                    output::select_last();
-                    return done("Selected the last dictation");
-                }
-                VoiceCmd::EditLast(instr) => {
-                    let last = output::last_text();
-                    if last.trim().is_empty() {
-                        return Err("Nothing to change yet".into());
-                    }
-                    let _ = me.send(Cmd::Report(Phase::Working { title: "Changing the last dictation".into(), detail: instr.clone() }));
-                    output::select_last();
-                    let out = providers::edit(cfg, &last, &instr, &ctx.persona, &ctx.rule)?;
-                    let landed = deliver(&out, false)?;
-                    return Ok((entry(&used, ctx, "Command", &out, &raw, "assistant", "", pcm, t, Vec::new(), landed, Vec::new()), landed));
-                }
-                VoiceCmd::Macro(phrase) => {
-                    let Some(m) = cfg.macros.iter().find(|m| norm(&m.phrase) == phrase).cloned() else {
-                        return Err(format!("No macro called “{phrase}”"));
-                    };
-                    if m.confirm {
-                        let _ = me.send(Cmd::ArmMacro(m));
-                    } else {
-                        run_macro(&m, cfg);
-                    }
-                    return done(&format!("Macro {phrase}"));
-                }
-                VoiceCmd::Speak => {
-                    let _ = me.send(Cmd::Speak);
-                    return done("Read aloud");
-                }
+                return done(&format!("Macro {phrase}"));
+            }
+            VoiceCmd::Speak => {
+                let _ = me.send(Cmd::Speak);
+                return done("Read aloud");
             }
         }
     }
