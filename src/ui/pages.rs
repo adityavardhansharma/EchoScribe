@@ -74,6 +74,7 @@ pub fn home(s: &Ui, cx: &Cx<Ui>) -> El {
         Phase::Done { latency_ms, copied, .. } => (if *copied { "Copied to clipboard".into() } else { "Typed".into() }, format!("{:.2} s round trip", *latency_ms as f32 / 1000.0)),
         Phase::Error(e) => ("That didn't work".to_string(), e.clone()),
         Phase::Idle if !s.cfg.enabled => ("Dictation is off".to_string(), "Turn it on in Settings.".to_string()),
+        Phase::Idle if talk == "no key" => ("Press the disc and speak".to_string(), "Dictation has no shortcut; give it one on the Hotkeys page.".to_string()),
         Phase::Idle => (format!("Hold {talk} and speak"), "Or press the disc. Your words land wherever the cursor is.".to_string()),
     };
     let hero = super::brand::hero(s, headline, sub);
