@@ -54,6 +54,18 @@ pub struct Mic {
     pub default: bool,
 }
 
+/// A device as a person would name it: PipeWire's "Ryzen HD Audio Controller Analog Stereo"
+/// is "Ryzen HD Audio" to anyone choosing a mic.
+fn tidy(desc: &str) -> String {
+    let mut d = desc.trim().to_string();
+    for tail in [" Analog Stereo", " Digital Stereo", " Analog Mono", " Mono", " Stereo", " Controller"] {
+        if let Some(rest) = d.strip_suffix(tail) {
+            d = rest.to_string();
+        }
+    }
+    if d.is_empty() { desc.to_string() } else { d }
+}
+
 /// Microphones PipeWire knows (monitors of outputs left out).
 pub fn mics() -> Vec<Mic> {
     let default = Command::new("pactl").arg("get-default-source").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
@@ -67,7 +79,7 @@ pub fn mics() -> Vec<Mic> {
                 .filter(|s| !s["name"].as_str().unwrap_or("").ends_with(".monitor"))
                 .map(|s| {
                     let name = s["name"].as_str().unwrap_or("").to_string();
-                    Mic { label: s["description"].as_str().unwrap_or(&name).to_string(), default: name == default, name }
+                    Mic { label: tidy(s["description"].as_str().unwrap_or(&name)), default: name == default, name }
                 })
                 .collect();
         }
@@ -485,5 +497,15 @@ pub fn play_wav(bytes: &[u8]) {
     let _ = std::fs::create_dir_all(crate::config::runtime_dir());
     if std::fs::write(&path, bytes).is_ok() {
         let _ = Command::new("pw-play").arg(&path).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tidy_tests {
+    #[test]
+    fn device_names_lose_their_plumbing() {
+        assert_eq!(super::tidy("Ryzen HD Audio Controller Analog Stereo"), "Ryzen HD Audio");
+        assert_eq!(super::tidy("Blue Yeti Analog Stereo"), "Blue Yeti");
+        assert_eq!(super::tidy("Stereo"), "Stereo");
     }
 }
