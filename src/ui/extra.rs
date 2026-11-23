@@ -537,7 +537,11 @@ pub fn select_entry(s: &mut Ui, i: usize) {
 
 /// `sarvam/sarvam-105b-conversations` → `sarvam-105b-conversations`; the provider is implied.
 fn short_model(m: &str) -> String {
-    if m.is_empty() || m == "off" { if m.is_empty() { "—".into() } else { "off".into() } } else { providers::model_of(m).to_string() }
+    match m {
+        "" => "—".into(),
+        "off" => "off".into(),
+        _ => providers::model_of(m).to_string(),
+    }
 }
 
 pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
