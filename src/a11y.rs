@@ -53,10 +53,8 @@ pub fn start() {
                     let mut events = std::pin::pin!(events);
                     while let Some(ev) = events.next().await {
                         let Ok(ev) = ev else { continue };
-                        if let Ok(e) = StateChangedEvent::try_from(ev) {
-                            if e.state == State::Focused && e.enabled {
-                                *f2.lock().unwrap() = Some(e.item);
-                            }
+                        if let Ok(e) = StateChangedEvent::try_from(ev) && e.state == State::Focused && e.enabled {
+                            *f2.lock().unwrap() = Some(e.item);
                         }
                     }
                 };
