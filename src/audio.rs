@@ -70,19 +70,17 @@ fn tidy(desc: &str) -> String {
 pub fn mics() -> Vec<Mic> {
     let default = Command::new("pactl").arg("get-default-source").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let json = Command::new("pactl").args(["--format=json", "list", "sources"]).output().ok().filter(|o| o.status.success());
-    if let Some(out) = json {
-        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
-            return v
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|s| !s["name"].as_str().unwrap_or("").ends_with(".monitor"))
-                .map(|s| {
-                    let name = s["name"].as_str().unwrap_or("").to_string();
-                    Mic { label: tidy(s["description"].as_str().unwrap_or(&name)), default: name == default, name }
-                })
-                .collect();
-        }
+    if let Some(out) = json && let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) {
+        return v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| !s["name"].as_str().unwrap_or("").ends_with(".monitor"))
+            .map(|s| {
+                let name = s["name"].as_str().unwrap_or("").to_string();
+                Mic { label: tidy(s["description"].as_str().unwrap_or(&name)), default: name == default, name }
+            })
+            .collect();
     }
     // Older pactl: names only.
     let short = Command::new("pactl").args(["list", "short", "sources"]).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
@@ -121,10 +119,8 @@ impl Sink {
         if !self.warned && self.fed > RATE as usize * 6 / 5 {
             self.warned = true;
             // A live mic always has some noise; true zeros (or nearly) mean muted or wrong input.
-            if self.peak < 24 && !self.remote {
-                if let Some(f) = SILENT_HOOK.lock().unwrap().as_ref() {
-                    f();
-                }
+            if self.peak < 24 && !self.remote && let Some(f) = SILENT_HOOK.lock().unwrap().as_ref() {
+                f();
             }
         }
         let rms = (pcm.iter().map(|&s| (s as f32 / 32768.0).powi(2)).sum::<f32>() / pcm.len().max(1) as f32).sqrt();
@@ -228,10 +224,9 @@ pub fn set_preroll(on: bool) {
                         let over = r.len().saturating_sub(PREROLL_SAMPLES);
                         r.drain(..over);
                     }
+                    // At the cap the recorder's stop collects the samples, so the answer isn't needed.
                     if let Some(s) = p.active.lock().unwrap().as_mut() {
-                        if s.feed(pcm) {
-                            // Cap reached; the recorder's stop collects the samples.
-                        }
+                        s.feed(pcm);
                     }
                     true
                 });
@@ -339,10 +334,8 @@ impl Recorder {
                 });
             }
             // The source ended on its own (a phone hung up): treat it as the stop.
-            if !st.load(Ordering::Relaxed) {
-                if let Some(f) = sink.on_cap.take() {
-                    f();
-                }
+            if !st.load(Ordering::Relaxed) && let Some(f) = sink.on_cap.take() {
+                f();
             }
             sink.samples
         });
