@@ -98,10 +98,8 @@ fn path() -> std::path::PathBuf {
 
 pub fn append(e: &Entry) {
     let _ = std::fs::create_dir_all(data_dir());
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path()) {
-        if let Some(line) = encode(e) {
-            let _ = writeln!(f, "{line}");
-        }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path()) && let Some(line) = encode(e) {
+        let _ = writeln!(f, "{line}");
     }
 }
 
