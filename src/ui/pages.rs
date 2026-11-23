@@ -793,16 +793,20 @@ fn add_word(s: &mut Ui, tx: &mut Tx) {
 pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     let fkeys = ["Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11"];
     let bottom: [(&str, f32); 7] = [("Ctrl", 1.3), ("Super", 1.0), ("Alt", 1.1), ("Space", 5.2), ("Right Alt", 1.1), ("Menu", 1.0), ("Right Ctrl", 1.3)];
-    let bound = |k: &str| matches!(k, "Right Ctrl" | "F9" | "Right Alt");
+    // Keys that are the last cap of one of our shortcuts glow; the dictate key is the one to try.
+    let lit: Vec<String> = hypr::ACTS.iter().filter_map(|a| hypr::caps(&hypr::combo(&s.cfg, a.id)).pop()).collect();
+    let bound = |k: &str| lit.iter().any(|l| l == k);
+    let talk = hypr::pretty(&s.cfg, "dictate");
     let mut top_row = row().gap(10.0).w_full();
     for k in fkeys {
         top_row = top_row.child(keycap(k, false, bound(k)).grow(1.0).h(44.0));
     }
     let mut bot_row = row().gap(10.0).w_full().mt(18.0);
     for (k, w) in bottom {
-        let down = k == "Right Ctrl" && (s.held_key || s.listening());
+        let is_talk = k == talk;
+        let down = is_talk && (s.held_key || s.listening());
         let mut cap = keycap(k, down, bound(k)).grow(w).h(64.0).items_end().justify_start().pb(10.0);
-        if k == "Right Ctrl" {
+        if is_talk {
             cap = cap.key("rctrl").role("button").label("Hold to dictate").on_press(|s: &mut Ui| {
                 if s.listening() { s.send(Cmd::Stop) } else { s.send(Cmd::Start { model: None, slot: None }) }
             });
@@ -810,38 +814,22 @@ pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         bot_row = bot_row.child(cap);
     }
     let board = panel(s, cx, "board", light).w_full().padding(28.0).child(top_row).child(bot_row).child(
-        row().mt(16.0).justify_between().child(text(if s.listening() { "Listening… press Right Ctrl here again to send" } else { "Bound keys glow from underneath. Click Right Ctrl here to try a dictation; Right Alt is command mode." }).font(mono(11.5)).color(ink3())).child(text("Letters for chords sit on the main block").font(mono(11.5)).color(ink3())),
+        row().mt(16.0).justify_between().child(text(if s.listening() { format!("Listening… {talk} again to send") } else { format!("Bound keys glow from underneath. {talk} is hold-to-talk; click any shortcut below to change it.") }).font(mono(11.5)).color(ink3())).child(text("Letters for chords sit on the main block").font(mono(11.5)).color(ink3())),
     );
 
-    let acts: [(&str, &str, &str, &[&str]); 19] = [
-        ("a-hold", "Dictate", "Hold to talk, release to send", &["Right Ctrl"]),
-        ("a-lock", "Hands-free", "Double-tap, talk as long as you like, tap again to send", &["Right Ctrl", "Right Ctrl"]),
-        ("a-cmd", "Command mode", "Hold with text selected and say what to change; with nothing selected, it writes", &["Right Alt"]),
-        ("a-pal", "Actions palette", "Transform the selection without speaking", &["Super", "Ctrl", "Space"]),
-        ("a-persona", "Next personality", "Cycles By app → each personality", &["Super", "Ctrl", "P"]),
-        ("a-undo", "Undo last dictation", "Deletes what EchoScribe just typed", &["Super", "Ctrl", "Z"]),
-        ("a-retry", "Retry failed dictation", "Sends the kept audio again", &["Super", "Ctrl", "R"]),
-        ("a-note", "Dictate a note", "Into the scratchpad in Notes; nothing is typed", &["Super", "Ctrl", "N"]),
-        ("a-long", "Long-form recording", "Meetings and thinking out loud; tap again to stop, summary after", &["Super", "Ctrl", "L"]),
-        ("a-speak", "Read selection aloud", "Sarvam's voice reads what you selected", &["Super", "Ctrl", "S"]),
-        ("a-incog", "Incognito", "Nothing is kept or learned until you turn it off", &["Super", "Ctrl", "I"]),
-        ("a-pause", "Pause and resume", "Stops listening for an interruption; the recording carries on after", &["Super", "Ctrl", "."]),
-        ("a-paste", "Paste last dictation", "Types it again where the cursor is now", &["Super", "Ctrl", "V"]),
-        ("a-uclean", "Undo cleanup", "Swaps the last dictation for exactly what was heard", &["Super", "Ctrl", "U"]),
-        ("a-hing", "Hinglish on or off", "Indic model, Latin script, whatever the app", &["Super", "Ctrl", "H"]),
-        ("a-code", "Code mode", "Editors and terminals → everywhere → off", &["Super", "Ctrl", "C"]),
-        ("a-f9", "Dictate with the F9 model", "Tap to start, tap to send", &["F9"]),
-        ("a-indic", "Dictate with the Indic model", "Tap to start, tap to send", &["Super", "Ctrl", "X"]),
-        ("a-cancel", "Cancel", "Drops the recording; nothing is typed", &["Esc"]),
-    ];
     let mut list = col().key("actions").w_full().gap(8.0);
-    for (key, t, d, keys) in acts {
-        let mut caps = row().gap(4.0);
-        for k in keys {
-            caps = caps.child(keycap(k, false, false));
+    for a in hypr::ACTS {
+        list = list.child(setting(&format!("a-{}", a.id), a.title, a.detail, super::hotkeys::field(s, a)));
+        if a.id == "dictate" {
+            let mut twice = row().gap(4.0).px(8.0);
+            for k in hypr::caps(&hypr::combo(&s.cfg, "dictate")) {
+                twice = twice.child(keycap(&k, false, false));
+            }
+            twice = twice.child(text("×2").font(mono(11.5)).color(ink3()));
+            list = list.child(setting("a-lock", "Hands-free", "Double-tap the dictate shortcut, talk as long as you like, tap again to send", twice.items_center()));
         }
-        list = list.child(setting(key, t, d, caps));
     }
+    list = list.child(setting("a-cancel", "Cancel", "Drops the recording; nothing is typed", row().px(8.0).child(keycap("Esc", false, false))));
 
     let min = s.cfg.min_ms;
     let cap = s.cfg.max_seconds;
@@ -862,17 +850,27 @@ pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         })))
         .child(text("At the limit it transcribes what it has. Nothing is dropped.").font(small()).color(ink3()).wrap());
 
+    let owned = if s.hotkeys_ok { "EchoScribe owns these keys: its file loads last and unbinds each key before binding it, so nothing else can hold them." } else { "Not loaded by Hyprland yet. Claim the shortcuts and EchoScribe takes these keys from whatever has them." };
     let bindings = col()
         .gap(12.0)
-        .child(row().justify_between().items_center().flex_wrap().gap(12.0).child(col().gap(4.0).child(label("Hyprland")).child(text(format!("Writes {}. Include it from bindings.lua; your own binds for these keys should be removed.", hypr::path().display())).font(small()).color(c("#8F8F97")).wrap().max_w(720.0))).child(button_primary("write-hypr", "Write bindings file", |s: &mut Ui, tx| match hypr::write() {
-            Ok(p) => s.toast(format!("Wrote {}", p.display()), true, tx),
-            Err(e) => s.toast(format!("Couldn't write: {e}"), false, tx),
+        .child(row().justify_between().items_center().flex_wrap().gap(12.0).child(col().gap(4.0).child(row().gap(8.0).items_center().child(led(Some(if s.hotkeys_ok { ok() } else { amber() }))).child(label("Hyprland"))).child(text(format!("{owned} Written to {}.", hypr::path().display())).font(small()).color(c("#8F8F97")).wrap().max_w(720.0))).child(button_primary("write-hypr", if s.hotkeys_ok { "Rewrite and reload" } else { "Claim the shortcuts" }, |s: &mut Ui, tx| {
+            let done = hypr::install(&s.cfg);
+            s.hotkeys_ok = hypr::installed();
+            match (done, hypr::errors()) {
+                (Err(e), _) => s.toast(format!("Couldn't write: {e}"), false, tx),
+                (_, Some(e)) => s.toast(format!("Hyprland reports: {e}"), false, tx),
+                (Ok(true), _) => s.toast("Shortcuts written and Hyprland reloaded", true, tx),
+                (Ok(false), _) => {
+                    hypr::reload();
+                    s.toast("Already current · Hyprland reloaded", true, tx)
+                }
+            }
         })))
-        .child(well().w_full().padding(16.0).child(text(hypr::render()).font(mono(11.5).lh(19.0)).color(c("#8F8F97")).selectable(true)))
+        .child(well().w_full().padding(16.0).child(text(hypr::render(&s.cfg)).font(mono(11.5).lh(19.0)).color(c("#8F8F97")).selectable(true)))
         .child(col().gap(4.0).pt(8.0).child(label("Window rules")).child(text("Add these to your Hyprland config so the actions palette floats in the centre and the overlay gets real glass.").font(small()).color(c("#8F8F97")).wrap()))
         .child(well().w_full().padding(16.0).child(text(hypr::RULES).font(mono(11.5).lh(19.0)).color(c("#8F8F97")).selectable(true)));
 
-    col().gap(44.0).child(title("05 · Hotkeys", "Keys that listen.", "Bound keys glow from underneath. EchoScribe writes the Hyprland bindings for you.")).child(col().w_full().child(cue("Keyboard", board)).child(cue("Actions", list)).child(cue("Feel", feel)).child(cue("Hyprland", bindings)))
+    col().gap(44.0).child(title("05 · Hotkeys", "Keys that listen.", "Click a shortcut, press the keys. EchoScribe takes them from whatever had them.")).child(col().w_full().child(cue("Keyboard", board)).child(cue("Actions", list)).child(cue("Feel", feel)).child(cue("Hyprland", bindings)))
 }
 
 // ---------------------------------------------------------------- Overlay settings

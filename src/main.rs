@@ -68,7 +68,7 @@ const USAGE: &str = "echoscribe — hold Right Ctrl, speak, it writes
   echoscribe incognito       toggle: nothing is kept
   echoscribe transcribe <file>   transcribe an audio or video file (prints it, saves a note)
   echoscribe status [--follow]   idle | recording | transcribing (bar JSON with --follow)
-  echoscribe bindings        write ~/.config/hypr/echoscribe.lua
+  echoscribe bindings        write ~/.config/hypr/echoscribe.lua and load it last from hyprland.lua
   echoscribe doctor          check microphones, tools, keys, hotkeys and the phone link
   echoscribe quit";
 
@@ -103,8 +103,8 @@ fn main() {
             }
         }
         "status" => status(args.iter().any(|a| a == "--follow")),
-        "bindings" => match hypr::write() {
-            Ok(p) => println!("wrote {}", p.display()),
+        "bindings" => match hypr::install(&config::Config::load()) {
+            Ok(changed) => println!("{} {}", if changed { "wrote" } else { "already current:" }, hypr::path().display()),
             Err(e) => {
                 eprintln!("echoscribe: {e}");
                 std::process::exit(1);
@@ -249,15 +249,32 @@ fn tray_menu(cfg: &config::Config) -> Vec<rune::TrayItem> {
     ]
 }
 
+/// On every start under Hyprland: make sure our shortcuts are written, loaded last and
+/// pointing at this binary, so installing the app is enough for its keys to win. A build run
+/// from a cargo target directory leaves the installed app's shortcuts alone.
+fn claim_hotkeys(cfg: &config::Config) {
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() || hypr::exe().contains("/target/") {
+        return;
+    }
+    hypr::recover();
+    match hypr::install(cfg) {
+        Ok(true) => applog::info("Shortcuts written and Hyprland reloaded"),
+        Ok(false) => {}
+        Err(e) => applog::info(&format!("Couldn't write shortcuts: {e}")),
+    }
+}
+
 fn run_app(open: bool) {
     let mut cfg = config::Config::load();
     applog::info("EchoScribe started");
+    claim_hotkeys(&cfg);
     theme::apply(cfg.follow_theme);
     if sync::pull(&mut cfg) > 0 {
         let _ = cfg.save();
     }
     let mut app = rune::App::new(rune::AppSpec::<ui::Ui> { min_size: Some((960.0, 680.0)), on_key: Some(ui::on_key), ..rune::AppSpec::new("EchoScribe", (1280.0, 860.0), ui::Ui::new, ui::view) })
         .compositor(ui::fx::Fx::new(ui::mood))
+        .modifier_keys()
         .keep_running();
     if !open {
         app = app.windowless();

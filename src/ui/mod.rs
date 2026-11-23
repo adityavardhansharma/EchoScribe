@@ -9,6 +9,7 @@ pub mod brand;
 pub mod fx;
 pub mod extra;
 pub mod landing;
+pub mod hotkeys;
 mod pages;
 mod style;
 
@@ -118,6 +119,12 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
         advanced::open(s);
     }),
     ("onboarding", |s| s.onboarding = true),
+    ("hotkeys-recording", |s| {
+        s.onboarding = false;
+        s.page = Page::Hotkeys;
+        s.cfg.hotkeys.insert("palette".into(), "ALT + SPACE".into());
+        s.rec = Some(hotkeys::Rec::preview("command"));
+    }),
 ];
 
 /// The dock: what you use every day, then (after a divider) what you set up once.
@@ -235,6 +242,8 @@ pub struct Ui {
     pub shortcuts_open: bool,
     /// Hotkeys written and included (for the setup checklist), read on load.
     pub hotkeys_ok: bool,
+    /// The shortcut being recorded on the Hotkeys page, while one is.
+    pub rec: Option<hotkeys::Rec>,
     /// When the last words landed (the spark burst).
     pub landed_at: Option<std::time::Instant>,
     /// When the pointer last moved over the window (resting metal ripples for a moment after).
@@ -338,6 +347,7 @@ impl Ui {
             settings_tab: "Essentials",
             shortcuts_open: false,
             hotkeys_ok: hotkeys_ok(),
+            rec: None,
             landed_at: None,
             last_move: std::time::Instant::now() - std::time::Duration::from_secs(60),
             cfg,
@@ -475,12 +485,12 @@ fn on_drop(s: &mut Ui, files: &[std::path::PathBuf], tx: &mut Tx) {
 
 /// Window keys nothing focused claimed: Ctrl K opens the jump palette, Escape closes it.
 fn hotkeys_ok() -> bool {
-    let home = config::home();
-    home.join(".config/hypr/echoscribe.lua").exists() && std::fs::read_to_string(home.join(".config/hypr/bindings.lua")).is_ok_and(|s| s.contains("echoscribe.lua"))
+    crate::hypr::installed()
 }
 
 /// Goes to a dock page the way the dock does (with its refreshes).
 pub fn go(s: &mut Ui, p: Page) {
+    hotkeys::cancel(s);
     s.page = p;
     match p {
         Page::History => s.history = history::load(s.cfg.history_days),
@@ -503,7 +513,13 @@ pub fn go(s: &mut Ui, p: Page) {
 
 /// Window keys nothing focused claimed: Ctrl K jump, Ctrl 1–0 dock pages, Ctrl , Settings,
 /// ? the shortcut sheet, Escape closes whatever floats.
-pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx) -> bool {
+pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if s.rec.is_some() {
+        return hotkeys::on_key(s, ev, tx);
+    }
+    if matches!(ev.key, rune::Key::Modifier { .. }) {
+        return false;
+    }
     if ev.is_command('k') {
         s.jump_open ^= true;
         s.shortcuts_open = false;
@@ -624,7 +640,7 @@ fn rail(s: &Ui) -> El {
         nav = nav.child(item(i, p, name));
     }
 
-    let state = row().key("rail-state").w_full().h(40.0).px(10.0).gap(8.0).items_center().child(keycap("Right Ctrl", s.listening(), true).h(26.0)).child(text(if s.listening() { "release to send" } else { "hold to talk" }).font(small()).color(ink3()));
+    let state = row().key("rail-state").w_full().h(40.0).px(10.0).gap(8.0).items_center().child(keycap(&crate::hypr::pretty(&s.cfg, "dictate"), s.listening(), true).h(26.0)).child(text(if s.listening() { "release to send" } else { "hold to talk" }).font(small()).color(ink3()));
     let find = row()
         .key("find")
         .role("button")
