@@ -118,11 +118,9 @@ pub fn apply(text: &str, words: &[Word], threshold: u8) -> (String, Vec<Fix>) {
     while i < toks.len() {
         let here = best_at(text, &toks, i, words, limit);
         // If the run starting one word later fits better, this word isn't part of it.
-        if let Some((_, _, s)) = here {
-            if best_at(text, &toks, i + 1, words, limit).is_some_and(|(_, _, t)| t > s) {
-                i += 1;
-                continue;
-            }
+        if let Some((_, _, s)) = here && best_at(text, &toks, i + 1, words, limit).is_some_and(|(_, _, t)| t > s) {
+            i += 1;
+            continue;
         }
         match here {
             Some((n, w, s)) => {
