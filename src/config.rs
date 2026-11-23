@@ -675,10 +675,19 @@ fn parse_env(text: &str) -> Vec<(String, String)> {
                 return None;
             }
             let (k, v) = l.split_once('=')?;
-            let v = v.trim().trim_matches('"').trim_matches('\'');
-            Some((k.trim().to_string(), v.to_string()))
+            Some((k.trim().to_string(), env_value(v)))
         })
         .collect()
+}
+
+/// A shell-style value: quoted up to its closing quote, or bare up to a ` #` comment. The
+/// keys EchoScribe scrubs read `KEY=""  # moved…`, which must come back empty, not as a key.
+fn env_value(v: &str) -> String {
+    let v = v.trim();
+    match v.chars().next() {
+        Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or("").to_string(),
+        _ => v.split(" #").next().unwrap_or("").trim().to_string(),
+    }
 }
 
 pub fn read_legacy() -> Legacy {
@@ -753,5 +762,19 @@ impl Config {
             spelling: self.spelling,
             code,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrubbed_legacy_keys_read_back_empty() {
+        let vars = parse_env("DEEPGRAM_API_KEY=\"\"  # moved to the system keyring by EchoScribe\nSARVAM_API_KEY='abc' # mine\nPROVIDER=deepgram # fast\nMAX_SECONDS=90");
+        assert_eq!(vars[0], ("DEEPGRAM_API_KEY".into(), String::new()));
+        assert_eq!(vars[1].1, "abc");
+        assert_eq!(vars[2].1, "deepgram");
+        assert_eq!(vars[3].1, "90");
     }
 }
