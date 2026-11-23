@@ -232,7 +232,7 @@ fn apps(s: &Ui, _cx: &Cx<Ui>) -> El {
                     .w(220.0)
                     .gap(14.0)
                     .child(badge(&label_txt, &app.class, 84.0))
-                    .child(col().gap(3.0).child(label("Last app you spoke into")).child(text(if has_app { label_txt.clone() } else { "Nothing yet".into() }).font(display(24.0)).color(ink())).child(text(if has_app { app.class.clone() } else { "Dictate once and it shows up here.".into() }).font(mono(11.0)).color(ink3()).max_lines(1))),
+                    .child(col().gap(3.0).child(label("Last app you spoke into")).child(text(if has_app { label_txt.clone() } else { "Nothing yet".into() }).font(display(24.0)).color(ink())).child(text(if !has_app { "Dictate once and it shows up here.".into() } else if app.class.eq_ignore_ascii_case(&label_txt) { String::new() } else { app.class.clone() }).font(mono(11.0)).color(ink3()).max_lines(1))),
             )
             .child(
                 col()
