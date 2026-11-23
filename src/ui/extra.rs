@@ -1125,7 +1125,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 s.cfg.tts_voice = v.to_string();
                 s.commit();
             })),
-            setting("s-ver", "EchoScribe 0.2.0", "Built with Rune · config in ~/.config/echoscribe", button("open-cfg", "Open folder", |_: &mut Ui, _| {
+            setting("s-ver", concat!("EchoScribe ", env!("CARGO_PKG_VERSION")), "Built with Rune · config in ~/.config/echoscribe", button("open-cfg", "Open folder", |_: &mut Ui, _| {
                 let _ = std::process::Command::new("xdg-open").arg(crate::config::config_dir()).spawn();
             })),
             setting("s-adv", "Advanced", "Network log, app log, diagnostics, settings export", button("open-adv", "Open Advanced", |s: &mut Ui, _| super::advanced::open(s))),
