@@ -640,7 +640,13 @@ fn rail(s: &Ui) -> El {
         nav = nav.child(item(i, p, name));
     }
 
-    let state = row().key("rail-state").w_full().h(40.0).px(10.0).gap(8.0).items_center().child(keycap(&crate::hypr::pretty(&s.cfg, "dictate"), s.listening(), true).h(26.0)).child(text(if s.listening() { "release to send" } else { "hold to talk" }).font(small()).color(ink3()));
+    let hint = match &s.phase {
+        Phase::Listening { locked: true, .. } => "tap to send",
+        Phase::Listening { .. } => "release to send",
+        _ if !s.cfg.enabled => "dictation is off",
+        _ => "hold to talk",
+    };
+    let state = row().key("rail-state").w_full().h(40.0).px(10.0).gap(8.0).items_center().child(keycap(&crate::hypr::pretty(&s.cfg, "dictate"), s.listening(), s.cfg.enabled).h(26.0)).child(text(hint).font(small()).color(ink3()));
     let find = row()
         .key("find")
         .role("button")

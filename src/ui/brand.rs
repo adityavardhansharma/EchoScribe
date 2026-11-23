@@ -138,7 +138,8 @@ pub fn hero(s: &Ui, headline: String, sub: String) -> El {
     stack = stack.child(slot(fx::RING, [fx::MINT, 0.0, 0.0, 0.0], 0.0).size(bx + 240.0, bx + 240.0).radius(bx).absolute(-120.0, -120.0)).child(slot(fx::SPARK, [fx::MINT, 22.0, 7.0, 0.0], 80.0));
 
     let status = rune::row().gap(8.0).items_center().child(led(Some(t.color))).child(label(t.word));
-    let hint = rune::row().gap(8.0).items_center().child(label(if listening { "Release to send" } else { "Hold to talk" })).child(keycap("Right Ctrl", listening, true));
+    let hands_free = matches!(s.phase, Phase::Listening { locked: true, .. });
+    let hint = rune::row().gap(8.0).items_center().child(label(if hands_free { "Tap to send" } else if listening { "Release to send" } else { "Hold to talk" })).child(chord(&s.cfg, "dictate", listening));
     let said = if listening && !s.live_text.is_empty() { s.live_text.clone() } else { sub };
     let mut card = el()
         .key("hero")

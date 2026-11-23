@@ -64,19 +64,21 @@ fn short(model: &str) -> &str {
 // ---------------------------------------------------------------- Home
 
 pub fn home(s: &Ui, cx: &Cx<Ui>, _light: [f32; 2]) -> El {
+    let talk = hypr::pretty(&s.cfg, "dictate");
+    let edit = hypr::pretty(&s.cfg, "command");
     let (headline, sub) = match &s.phase {
-        Phase::Listening { mode: crate::engine::Mode::Command(n), .. } => ("Say what to change".to_string(), format!("Editing {n} selected words · release Right Alt when done")),
-        Phase::Listening { mode: crate::engine::Mode::Write, .. } => ("Say what to write".to_string(), "Nothing selected, so this writes new text · release Right Alt".to_string()),
-        Phase::Listening { locked: true, app, persona, .. } => ("Hands-free".to_string(), format!("Into {app} as {persona} · press Right Ctrl to send")),
-        Phase::Listening { app, persona, .. } => ("I'm listening".to_string(), format!("Into {app} as {persona} · release Right Ctrl to send")),
+        Phase::Listening { mode: crate::engine::Mode::Command(n), .. } => ("Say what to change".to_string(), format!("Editing {n} selected word{} · release {edit} when done", if *n == 1 { "" } else { "s" })),
+        Phase::Listening { mode: crate::engine::Mode::Write, .. } => ("Say what to write".to_string(), format!("Nothing selected, so this writes new text · release {edit}")),
+        Phase::Listening { locked: true, app, persona, .. } => ("Hands-free".to_string(), format!("Into {app} as {persona} · tap {talk} to send")),
+        Phase::Listening { app, persona, .. } => ("I'm listening".to_string(), format!("Into {app} as {persona} · release {talk} to send")),
         Phase::Transcribing { model } => ("Transcribing".to_string(), format!("{} is listening back", short(model))),
         Phase::Cleaning { engine, persona } => ("Cleaning up".to_string(), format!("{} is polishing it as {persona}", short(engine))),
         Phase::Working { title, detail } => (title.clone(), detail.clone()),
-        Phase::Notice(n) => (n.clone(), "Hold Right Ctrl and speak.".to_string()),
+        Phase::Notice(n) => (n.clone(), format!("Hold {talk} and speak.")),
         Phase::Done { latency_ms, copied, .. } => (if *copied { "Copied to clipboard".into() } else { "Typed".into() }, format!("{:.2} s round trip", *latency_ms as f32 / 1000.0)),
         Phase::Error(e) => ("That didn't work".to_string(), e.clone()),
         Phase::Idle if !s.cfg.enabled => ("Dictation is off".to_string(), "Turn it on in Settings.".to_string()),
-        Phase::Idle => ("Hold Right Ctrl and speak".to_string(), "Or press the disc. Your words land wherever the cursor is.".to_string()),
+        Phase::Idle => (format!("Hold {talk} and speak"), "Or press the disc. Your words land wherever the cursor is.".to_string()),
     };
     let hero = super::brand::hero(s, headline, sub);
 
@@ -182,7 +184,7 @@ pub fn home(s: &Ui, cx: &Cx<Ui>, _light: [f32; 2]) -> El {
         Phase::Done { text: t, .. } => Some(("just now".to_string(), t.clone())),
         _ => s.history.first().map(|e| (history::when(e.at).1, e.text.clone())),
     };
-    let (when, t) = last.unwrap_or(("never".to_string(), "Hold Right Ctrl and say a sentence. It shows up here, and wherever your cursor is.".to_string()));
+    let (when, t) = last.unwrap_or(("never".to_string(), format!("Hold {talk} and say a sentence. It shows up here, and wherever your cursor is.")));
     let caret = el().w(2.0).h(22.0).radius(1.0).fill(ember()).shadow(0.0, 10.0, ember().alpha(0.8)).looping(rune::LoopSpec::opacity(1.1, 0.0, 0.15, 1.0));
     let written = col()
         .key("last")
