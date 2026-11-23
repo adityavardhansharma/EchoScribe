@@ -369,7 +369,7 @@ impl Ui {
     /// Saves the config and tells the engine to re-read it.
     pub fn commit(&mut self) {
         if let Err(e) = self.cfg.save() {
-            self.toast = Some((format!("Couldn't save settings: {e}"), false));
+            self.say(format!("Couldn't save settings: {e}"), false);
         }
         let _ = crate::sync::push(&self.cfg);
         self.send(Cmd::Reload);
@@ -382,6 +382,11 @@ impl Ui {
     }
 
     pub fn toast(&mut self, msg: impl Into<String>, good: bool, _tx: &mut Tx) {
+        self.say(msg, good);
+    }
+
+    /// A toast that goes away by itself, for places without a `Tx` (background results).
+    pub fn say(&mut self, msg: impl Into<String>, good: bool) {
         let msg = msg.into();
         self.toast = Some((msg.clone(), good));
         self.undo = None;

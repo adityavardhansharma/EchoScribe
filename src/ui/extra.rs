@@ -244,7 +244,7 @@ pub fn notes_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                                         notes::save(&s.notes);
                                         select_note(s, &id);
                                     }
-                                    Err(e) => s.toast = Some((e, false)),
+                                    Err(e) => s.say(e, false),
                                 },
                             );
                         }))
@@ -591,7 +591,7 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                                 history::rewrite(&s.history);
                                 s.hist_edit.replace_text(t);
                             }
-                            Err(e) => s.toast = Some((e, false)),
+                            Err(e) => s.say(e, false),
                         },
                     );
                 }));
@@ -737,7 +737,7 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
                 let want = !s.autostart;
                 match crate::autostart::set(want) {
                     Ok(()) => s.autostart = want,
-                    Err(e) => s.toast = Some((e, false)),
+                    Err(e) => s.say(e, false),
                 }
             }),
             toggle("s-sounds", "Sounds", "Soft tones on start, stop and errors", c2.sounds, |c| c.sounds ^= true),
