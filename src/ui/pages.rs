@@ -402,7 +402,7 @@ pub fn models(s: &Ui, _cx: &Cx<Ui>) -> El {
         ("mic", "Mic", "16 kHz mono".into()),
         ("asr", "Transcribe", short(&s.cfg.model).to_string()),
         ("clean", "Clean up", short(&s.cfg.cleanup.engine).to_string()),
-        ("words", "Words", format!("{} · {}%", s.cfg.words.len(), s.cfg.fuzzy)),
+        ("words", "Words", format!("{} · {}% match", count(s.cfg.words.len(), "word", "words"), s.cfg.fuzzy)),
         ("out", "Type", "wtype".into()),
     ];
     let mut rail = row().key("rail").w_full().justify_between().px(40.0);
@@ -508,7 +508,7 @@ pub fn models(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .items_center()
                 .flex_wrap()
                 .child(col().grow(1.0).gap(6.0).child(text(t).font(TextStyle::new(22.0, 400.0).tracking(-0.5)).color(ink())).child(text(d).font(TextStyle::new(13.5, 400.0)).color(c("#8F8F97")).wrap().max_w(620.0)))
-                .child(button_primary("node-go", cta, move |s: &mut Ui, _| s.page = page)),
+                .child(button_primary("node-go", cta, move |s: &mut Ui, _| super::go(s, page))),
         )
     };
     col().gap(44.0).child(title("03 · Models", "The path your voice takes.", "Light travels left to right. Click a stage to change what happens there.")).child(
