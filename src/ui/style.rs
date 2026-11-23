@@ -810,7 +810,7 @@ fn add_snippet(s: &mut Ui, tx: &mut Tx) {
 }
 
 fn snippets(s: &Ui, cx: &Cx<Ui>) -> El {
-    let mut list = panel(s, "snips").grow(1.3).min_w(440.0).py(8.0).child(row().px(22.0).py(12.0).justify_between().child(label(&format!("Snippets · {}", s.cfg.snippets.len()))).child(text("say it alone, or “insert …”").font(small()).color(faint())));
+    let mut list = panel(s, "snips").grow(1.3).min_w(440.0).py(8.0).child(row().px(22.0).py(12.0).justify_between().child(text(count(s.cfg.snippets.len(), "snippet", "snippets")).font(small()).color(ink2())).child(text("say it alone, or “insert …”").font(small()).color(faint())));
     for sn in &s.cfg.snippets {
         let t = sn.trigger.clone();
         list = list.child(rule()).child(
@@ -841,7 +841,6 @@ fn snippets(s: &Ui, cx: &Cx<Ui>) -> El {
         .min_w(360.0)
         .padding(24.0)
         .gap(18.0)
-        .child(label("New snippet"))
         .child(field("Trigger", input(&s.n_trigger, "n-trigger", "my address", false, |s| &mut s.n_trigger)))
         .child(area("Text", multi(&s.n_text, "n-text", "Flat 12, Green Park…", |s| &mut s.n_text), 120.0))
         .child(text("Inserted exactly as written: no cleanup, no personality. Line breaks follow the app's rule.").font(small()).color(ink3()).wrap())
