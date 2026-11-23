@@ -522,6 +522,11 @@ pub fn select_entry(s: &mut Ui, i: usize) {
     }
 }
 
+/// `sarvam/sarvam-105b-conversations` → `sarvam-105b-conversations`; the provider is implied.
+fn short_model(m: &str) -> String {
+    if m.is_empty() || m == "off" { if m.is_empty() { "—".into() } else { "off".into() } } else { providers::model_of(m).to_string() }
+}
+
 pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
     let st = stats(&s.history);
     let max = *st.days.iter().max().unwrap_or(&1).max(&1) as f32;
@@ -622,7 +627,8 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
             let raw = e.raw.clone();
             // The word it was least sure of is the one most likely to need teaching.
             let first_word = e.unsure.first().cloned().unwrap_or_default();
-            let meta = |k: &str, v: String| col().grow(1.0).min_w(200.0).gap(4.0).child(label(k)).child(text(v).font(TextStyle::new(13.5, 500.0)).color(ink()).wrap());
+            // Two rows of four equal columns, so the facts line up whatever their length.
+            let meta = |k: &str, v: String| col().w(0.0).grow(1.0).min_w(0.0).gap(4.0).child(label(k)).child(text(v).font(TextStyle::new(13.5, 500.0)).color(ink()).wrap());
             let body: El = if s.hist_editing {
                 well().w_full().min_h(120.0).padding(16.0).child(text_input(&s.hist_edit, TextStyle::new(17.0, 400.0).lh(27.0)).key("hist-edit").w_full().color(ink()).on_edit(|s: &mut Ui| &mut s.hist_edit))
             } else {
@@ -709,17 +715,27 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .child(sunk().w_full().padding(16.0).gap(6.0).child(label("What it heard")).child(text(e.raw.clone()).font(TextStyle::new(13.0, 400.0).lh(21.0)).color(c("#8F8F97")).wrap()))
                 .child(col().gap(10.0).child(label("Clean it up again as")).child(reclean))
                 .child(
-                    row()
+                    col()
                         .w_full()
-                        .flex_wrap()
-                        .gaps(16.0, 20.0)
-                        .child(meta("App", if e.app.is_empty() { "—".into() } else { format!("{} · {}", e.app, e.group) }))
-                        .child(meta("Voice", if e.persona.is_empty() { e.mode.clone() } else { format!("{} · {}", e.persona, e.mode) }))
-                        .child(meta("Transcriber", e.model.clone()))
-                        .child(meta("Cleanup", e.cleanup.clone()))
-                        .child(meta("Length", format!("{:.1} s spoken · {:.2} s round trip", e.seconds, e.latency_ms as f32 / 1000.0)))
-                        .child(meta("Words fixed", if e.fixes.is_empty() { "none".into() } else { e.fixes.join(", ") }))
-                        .child(meta("Unsure", if e.unsure.is_empty() { "none".into() } else { e.unsure.join(", ") })),
+                        .gap(20.0)
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(20.0)
+                                .child(meta("App", if e.app.is_empty() { "—".into() } else { format!("{} · {}", e.app, e.group) }))
+                                .child(meta("Voice", if e.persona.is_empty() { e.mode.clone() } else { format!("{} · {}", e.persona, e.mode) }))
+                                .child(meta("Transcriber", short_model(&e.model)))
+                                .child(meta("Cleanup", short_model(&e.cleanup))),
+                        )
+                        .child(
+                            row()
+                                .w_full()
+                                .gap(20.0)
+                                .child(meta("Spoken", format!("{:.1} s", e.seconds)))
+                                .child(meta("Round trip", format!("{:.2} s", e.latency_ms as f32 / 1000.0)))
+                                .child(meta("Words fixed", if e.fixes.is_empty() { "none".into() } else { e.fixes.join(", ") }))
+                                .child(meta("Unsure", if e.unsure.is_empty() { "none".into() } else { e.unsure.join(", ") })),
+                        ),
                 )
                 .child(button("h-word", "Teach it a word from this", move |s: &mut Ui, _| {
                     s.word.replace_text(first_word.clone());
