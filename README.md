@@ -87,21 +87,23 @@ aloud), the AT-SPI bus (cursor context).
 ```sh
 echoscribe              # open the window (starts the background app if needed)
 echoscribe daemon       # background only: overlay + hotkey commands
-echoscribe bindings     # write ~/.config/hypr/echoscribe.lua
+echoscribe bindings     # write ~/.config/hypr/echoscribe.lua and load it last from hyprland.lua
 ```
 
-Then in `~/.config/hypr/bindings.lua`, replace the old cloud-dictate binds with:
+You don't have to run `bindings` yourself: on every start under Hyprland, the installed app
+writes `~/.config/hypr/echoscribe.lua`, adds one `pcall(dofile, …)` line to the end of
+`hyprland.lua` (backed up to `hyprland.lua.bak.echoscribe` first) and reloads Hyprland. Each key
+is unbound before it's bound, so EchoScribe's shortcuts win over Omarchy's defaults and your
+`bindings.lua`. A build run from `target/` leaves them alone.
 
-```lua
-dofile(os.getenv("HOME") .. "/.config/hypr/echoscribe.lua")
-```
-
-The generated file binds Right Ctrl (hold to talk, double-tap for hands-free), Right Alt
-(command mode), Super Ctrl Space (actions palette), Super Ctrl P (next personality),
-Super Ctrl Z (undo), Super Ctrl R (retry), Super Ctrl N (note), Super Ctrl L (long-form),
-Super Ctrl S (read aloud), Super Ctrl I (incognito), Super Ctrl . (pause), Super Ctrl V
-(paste last), Super Ctrl U (undo cleanup), Super Ctrl H (Hinglish), Super Ctrl C (code mode),
-F9 ("alt" model) and Super Ctrl X ("indic" model).
+The defaults are Right Ctrl (hold to talk, double-tap for hands-free), Right Alt (command
+mode), Super Ctrl Space (actions palette), Super Ctrl P (next personality), Super Ctrl Z
+(undo), Super Ctrl R (retry), Super Ctrl N (note), Super Ctrl L (long-form), Super Ctrl S
+(read aloud), Super Ctrl I (incognito), Super Ctrl . (pause), Super Ctrl V (paste last),
+Super Ctrl U (undo cleanup), Super Ctrl H (Hinglish), Super Ctrl C (code mode), F9 ("alt"
+model) and Super Ctrl X ("indic" model). Change any of them on the Hotkeys page: click a
+shortcut and press the keys (Escape cancels, Backspace clears). Every hint in the app and the
+overlay follows what you set; press `?` in the window for the full sheet.
 
 Add to your Hyprland config, so the palette floats and the overlay gets real glass:
 
@@ -131,7 +133,7 @@ For the Omarchy bar, `echoscribe status --follow` prints the same JSON the old
 ## Develop
 
 ```sh
-cargo test                                   # dictionary matcher
+cargo test                                   # matcher, formatter, shortcuts, history dates
 echoscribe snap out.png providers            # headless render of a page (scenes in src/ui/mod.rs)
 ```
 
