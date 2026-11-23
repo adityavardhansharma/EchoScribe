@@ -108,7 +108,15 @@ pub fn devices_strip(s: &Ui) -> El {
                     .radius(10.0)
                     .fill(if lit { if listening { ember() } else { warm() } } else { white(0.05) })
                     .shadow(0.0, if lit { 22.0 } else { 0.0 }, (if listening { ember() } else { warm() }).alpha(0.55))
-                    .child(text(glyph.to_string()).font(TextStyle::new(15.0, 600.0)).color(if lit { c("#0B0B0C") } else { ink3() })),
+                    .child({
+                        // Drawn, not typed: the UI font has no phone or laptop glyph.
+                        let ink = if lit { c("#0B0B0C") } else { ink3() };
+                        if glyph == "phone" {
+                            el().size(11.0, 17.0).radius(3.0).border(1.6, ink).child(el().size(4.0, 1.5).radius(1.0).fill(ink).absolute(3.5, 12.5))
+                        } else {
+                            col().items_center().gap(1.0).child(el().size(15.0, 10.0).radius(2.0).border(1.6, ink)).child(el().size(19.0, 2.0).radius(1.0).fill(ink))
+                        }
+                    }),
             )
             .child(col().gap(1.0).child(text(name).font(TextStyle::new(13.5, 500.0)).color(if lit { ink() } else { ink2() })).child(text(detail).font(mono(10.5)).color(faint())));
         d = if lit { d.fill(warm().alpha(0.05)).border(1.0, warm().alpha(0.22)) } else { d.border(1.0, white(0.07)).hover(white(0.03)) };
@@ -131,7 +139,7 @@ pub fn devices_strip(s: &Ui) -> El {
         .gap(0.0)
         .items_center()
         .self_center()
-        .child(device("dev-laptop", "⌨", "This laptop".into(), laptop_mic.chars().take(28).collect(), !on_phone, true, ""))
+        .child(device("dev-laptop", "laptop", "This laptop".into(), laptop_mic.chars().take(28).collect(), !on_phone, true, ""))
         .child(wire(!on_phone))
         .child(
             col()
@@ -144,7 +152,7 @@ pub fn devices_strip(s: &Ui) -> El {
         .child(wire(on_phone))
         .child(device(
             "dev-phone",
-            "▯",
+            "phone",
             phone.name.clone(),
             if !phone.online { "away".into() } else if phone.lan { "EchoConnect · Wi-Fi".into() } else { "EchoConnect · Bluetooth".into() },
             on_phone,
