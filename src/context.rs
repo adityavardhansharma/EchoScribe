@@ -186,10 +186,8 @@ pub fn dev_terms(project_dirs: &[String]) -> Vec<String> {
         rx.recv_timeout(Duration::from_millis(500)).ok()?.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string())
     };
     let mut terms = Vec::new();
-    if let Some(top) = git(&["rev-parse", "--show-toplevel"]) {
-        if let Some(name) = std::path::Path::new(top.trim()).file_name() {
-            terms.push(name.to_string_lossy().to_string());
-        }
+    if let Some(top) = git(&["rev-parse", "--show-toplevel"]) && let Some(name) = std::path::Path::new(top.trim()).file_name() {
+        terms.push(name.to_string_lossy().to_string());
     }
     if let Some(b) = git(&["branch", "--show-current"]).map(|b| b.trim().to_string()).filter(|b| !b.is_empty()) {
         terms.push(b);
