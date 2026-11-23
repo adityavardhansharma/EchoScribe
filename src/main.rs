@@ -116,7 +116,6 @@ fn main() {
     }
 }
 
-/// Headless render for checking the design: `echoscribe snap out.png [scene]`.
 /// The JSON API on the socket, for scripts and other apps:
 /// `{"op":"cleanup","text":"…","persona":"formal","app":"gmail"}`,
 /// `{"op":"action","id":"shorter","text":"…"}`, `{"op":"transcribe","path":"/x.m4a"}`.
@@ -148,6 +147,7 @@ fn api(line: &str) -> String {
     }
 }
 
+/// Headless render for checking the design: `echoscribe snap out.png [scene]`.
 fn snap(args: &[String]) {
     let out = args.get(1).cloned().unwrap_or_else(|| "echoscribe.png".into());
     let mut rune_args = vec!["--snap".to_string(), out];

@@ -494,7 +494,7 @@ fn on_drop(s: &mut Ui, files: &[std::path::PathBuf], tx: &mut Tx) {
     s.toast(format!("Transcribing {n} file{} into Notes", if n == 1 { "" } else { "s" }), true, tx);
 }
 
-/// Window keys nothing focused claimed: Ctrl K opens the jump palette, Escape closes it.
+/// Whether Hyprland loads EchoScribe's shortcuts (for the setup checklist and the Hotkeys page).
 fn hotkeys_ok() -> bool {
     crate::hypr::installed()
 }
