@@ -26,22 +26,20 @@ fn panel(key: &str) -> El {
 }
 
 pub fn page(s: &Ui, cx: &Cx<Ui>) -> El {
-    let head = row()
-        .gap(20.0)
-        .items_end()
-        .justify_between()
-        .flex_wrap()
-        .child(title("Advanced", "Under the hood.", "Every call that left this machine, what EchoScribe logged, and whether everything it needs is in place."))
+    let head = col()
+        .gap(24.0)
         .child(
             row()
-                .gap(10.0)
-                .items_center()
-                .child(stops("adv-tab", &TABS, s.adv_tab, |s: &mut Ui, v: &str| {
-                    s.adv_tab = TABS.iter().copied().find(|t| *t == v).unwrap_or("Network");
-                }))
-                .child(button("adv-refresh", "Refresh", |s: &mut Ui, _| refresh(s)))
-                .child(button("adv-back", "Back to Settings", |s: &mut Ui, _| super::go(s, Page::Settings))),
-        );
+                .gap(20.0)
+                .items_end()
+                .justify_between()
+                .flex_wrap()
+                .child(title("Advanced", "Under the hood.", "Every call that left this machine, what EchoScribe logged, and whether everything it needs is in place."))
+                .child(row().gap(10.0).child(button("adv-refresh", "Refresh", |s: &mut Ui, _| refresh(s))).child(button("adv-back", "Back to Settings", |s: &mut Ui, _| super::go(s, Page::Settings)))),
+        )
+        .child(stops("adv-tab", &TABS, s.adv_tab, |s: &mut Ui, v: &str| {
+            s.adv_tab = TABS.iter().copied().find(|t| *t == v).unwrap_or("Network");
+        }));
     let body = match s.adv_tab {
         "Log" => log(s, cx),
         "Diagnostics" => diagnostics(s, cx),
