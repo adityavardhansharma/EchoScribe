@@ -525,3 +525,17 @@ pub fn slider<S: 'static>(key: &str, t: f32, width: f32, set: impl Fn(&mut S, f3
         .child(fill)
         .child(thumb)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::count;
+
+    #[test]
+    fn counts_read_like_a_person_wrote_them() {
+        assert_eq!(count(0, "word", "words"), "0 words");
+        assert_eq!(count(1, "word", "words"), "1 word");
+        assert_eq!(count(2, "dictation", "dictations"), "2 dictations");
+        assert_eq!(count(12_480, "word", "words"), "12,480 words");
+        assert_eq!(count(1_000_000, "word", "words"), "1,000,000 words");
+    }
+}
