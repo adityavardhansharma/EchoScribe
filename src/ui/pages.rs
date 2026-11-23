@@ -627,7 +627,8 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
         1 => engine_on && rr.fillers,
         2 => engine_on && rr.corrections,
         3 => rr.punctuation,
-        4 => !s.cfg.words.is_empty() || true,
+        // The demo always spells its own name right: that's what your words are for.
+        4 => true,
         _ => false,
     };
     let mut heard = row().flex_wrap().gaps(4.0, 7.0).items_center();
@@ -742,7 +743,12 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
     cloud = cloud.child(row().justify_end().child(button("from-projects", "Suggest names from my projects", |s: &mut Ui, tx| {
         let n = crate::learn::from_projects(&s.cfg.project_dirs);
         s.suggestions = crate::learn::suggestions(&s.cfg);
-        s.toast(format!("Found {n} project names in {}", s.cfg.project_dirs.join(", ")), true, tx);
+        let dirs = s.cfg.project_dirs.join(", ");
+        if n == 0 {
+            s.toast(format!("No new project names in {dirs}"), false, tx);
+        } else {
+            s.toast(format!("Found {} in {dirs} · they're in the suggestions", count(n, "project name", "project names")), true, tx);
+        }
     })));
 
     let add = row()
