@@ -145,6 +145,8 @@ pub fn home(s: &Ui, cx: &Cx<Ui>) -> El {
     let cw = cx.layout_size("chain").map(|r| r[0]).unwrap_or(980.0);
     let inset = cw / 10.0;
     let flying = matches!(live, Some(1) | Some(2));
+    // Each stop's labels may use its whole fifth of the wire, less a little air.
+    let stop_w = (cw / 5.0 - 12.0).max(120.0);
     let mut chain = row().key("chain").w_full().items_start();
     chain = chain.child(el().pin(Some(inset), Some(21.0), Some(inset), None).h(2.0).radius(1.0).fill(white(0.08)).linear_gradient(std::f32::consts::FRAC_PI_2, [(0.0, ember().alpha(0.5)), (0.5, white(0.1)), (1.0, ok().alpha(0.5))]).inert());
     if flying {
@@ -174,8 +176,8 @@ pub fn home(s: &Ui, cx: &Cx<Ui>) -> El {
                 .on_press(move |s: &mut Ui| super::go(s, page))
                 .child(ball)
                 .child(label(verb).mt(10.0))
-                .child(text(v).font(TextStyle::new(14.0, 600.0).tracking(-0.2)).color(ink()).max_lines(1).max_w(170.0))
-                .child(text(d).font(small()).color(ink3()).max_lines(1).max_w(170.0)),
+                .child(text(v).font(TextStyle::new(14.0, 600.0).tracking(-0.2)).color(ink()).max_lines(1).max_w(stop_w))
+                .child(text(d).font(small()).color(ink3()).max_lines(1).max_w(stop_w)),
         );
     }
     let path = col().gap(18.0).child(label("How a sentence gets written")).child(chain);
