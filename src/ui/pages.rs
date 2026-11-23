@@ -411,7 +411,7 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .gap(16.0)
                 .items_center()
                 .flex_wrap()
-                .child(col().grow(1.0).gap(3.0).child(text("Transcription model").font(TextStyle::new(18.0, 400.0)).color(ink())).child(text("Pick the default (Right Ctrl). F9 and Super Ctrl X can each use their own.").font(small()).color(c("#8F8F97"))))
+                .child(col().grow(1.0).gap(3.0).child(text("Transcription model").font(TextStyle::new(18.0, 400.0)).color(ink())).child(text(format!("Pick the default ({}). {} and {} can each use their own.", hypr::pretty(&s.cfg, "dictate"), hypr::pretty(&s.cfg, "alt"), hypr::pretty(&s.cfg, "indic"))).font(small()).color(c("#8F8F97"))))
                 .child(seg("asr-tabs", &providers_tabs, &s.model_tab, |s: &mut Ui, v: &str| {
                     s.model_tab = v.to_string();
                     if v == "OpenRouter" {
@@ -434,8 +434,8 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             let is_indic = s.cfg.indic_model == id;
             let has_key = secrets::has(&prov);
             let (a, b, c2) = (id.clone(), id.clone(), id.clone());
-            let chip = |key: String, lab: &'static str, on: bool, f: Box<dyn Fn(&mut Ui)>| {
-                let mut ch = row().key(key).role("button").label(lab).h(26.0).px(9.0).center().radius(8.0).on_press(move |s: &mut Ui| f(s)).child(text(lab).font(mono(11.0)).color(if on { c("#0B0B0C") } else { ink3() }));
+            let chip = |key: String, lab: String, on: bool, f: Box<dyn Fn(&mut Ui)>| {
+                let mut ch = row().key(key).role("button").label(format!("Use with {lab}")).h(26.0).px(9.0).center().radius(8.0).on_press(move |s: &mut Ui| f(s)).child(text(lab).font(mono(11.0)).color(if on { c("#0B0B0C") } else { ink3() }));
                 ch = if on { ch.fill(warm()).shadow(0.0, 12.0, warm().alpha(0.35)) } else { ch.border(1.0, white(0.08)).hover(white(0.05)) };
                 ch
             };
@@ -452,13 +452,13 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                     .child(text(good).font(TextStyle::new(12.5, 400.0)).color(ink2()).w(150.0).max_lines(1))
                     .child(text(lat).font(mono(11.5)).color(ink3()).w(80.0))
                     .child(if has_key { led(Some(ok())) } else { led(None) })
-                    .child(row().gap(6.0).child(chip(format!("def-{id}"), "Right Ctrl", is_def, Box::new(move |s: &mut Ui| {
+                    .child(row().gap(6.0).child(chip(format!("def-{id}"), hypr::pretty(&s.cfg, "dictate"), is_def, Box::new(move |s: &mut Ui| {
                         s.cfg.model = a.clone();
                         s.commit();
-                    }))).child(chip(format!("alt-{id}"), "F9", is_alt, Box::new(move |s: &mut Ui| {
+                    }))).child(chip(format!("alt-{id}"), hypr::pretty(&s.cfg, "alt"), is_alt, Box::new(move |s: &mut Ui| {
                         s.cfg.alt_model = b.clone();
                         s.commit();
-                    }))).child(chip(format!("ind-{id}"), "Super Ctrl X", is_indic, Box::new(move |s: &mut Ui| {
+                    }))).child(chip(format!("ind-{id}"), hypr::pretty(&s.cfg, "indic"), is_indic, Box::new(move |s: &mut Ui| {
                         s.cfg.indic_model = c2.clone();
                         s.commit();
                     })))),
