@@ -418,8 +418,14 @@ pub const DESTS: [Dest; 24] = [
 ];
 
 fn jump_matches(s: &Ui) -> Vec<usize> {
+    // Every word typed must appear somewhere in the name or hint: "key api" finds the keys.
     let q = s.jump_q.text.to_lowercase();
-    (0..DESTS.len()).filter(|i| q.is_empty() || DESTS[*i].name.to_lowercase().contains(&q) || DESTS[*i].hint.contains(&q)).collect()
+    (0..DESTS.len())
+        .filter(|i| {
+            let hay = format!("{} {}", DESTS[*i].name, DESTS[*i].hint).to_lowercase();
+            q.split_whitespace().all(|w| hay.contains(w))
+        })
+        .collect()
 }
 
 fn jump_key(s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx) -> bool {
@@ -445,6 +451,9 @@ pub fn jump(s: &Ui) -> El {
     let mut list = col().gap(2.0).padding(8.0);
     let found = jump_matches(s);
     let sel = s.jump_sel.min(found.len().saturating_sub(1));
+    if found.is_empty() {
+        list = list.child(text("Nothing by that name. Try a page, a setting or a feature.").font(small()).color(ink3()).px(14.0).py(12.0));
+    }
     for (k, i) in found.into_iter().enumerate() {
         let d = &DESTS[i];
         let on = k == sel;
@@ -488,8 +497,8 @@ pub fn jump(s: &Ui) -> El {
             ),
         )
         .child(rule())
-        .child(list);
-    row().key("jump-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).justify_center().items_start().pt(120.0).fill(black(0.5)).transition(rune::Transition::opacity()).child(sheet)
+        .child(col().w_full().max_h(440.0).scroll(rune::ScrollSpec { stick_bottom: false }).child(list));
+    row().key("jump-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).justify_center().items_start().pt(96.0).fill(black(0.5)).transition(rune::Transition::opacity()).child(sheet)
 }
 
 // ---------------------------------------------------------------- History
