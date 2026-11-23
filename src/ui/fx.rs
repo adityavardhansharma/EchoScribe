@@ -258,6 +258,12 @@ impl<S: 'static> Fx<S> {
 
 impl<S: 'static> Compositor<S> for Fx<S> {
     fn render(&mut self, f: &mut Frame<'_, S>) {
+        // Rune turns effect marks on for a window with a compositor but not for an overlay, and
+        // without them every slot here reads as mark 0 and paints nothing. Ask for them; the
+        // frame after this one has them.
+        if !f.rt.track_marks {
+            f.rt.track_marks = true;
+        }
         let key = f.device_key();
         if self.key != Some(key) {
             self.fx = None;
