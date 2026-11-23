@@ -1101,6 +1101,7 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
             row().gap(10.0).items_end().child(field("Save current as", line_input(&s.profile_name, "pf-name", "Work", false, |s| &mut s.profile_name))).child(button_primary("pf-save", "Save", |s: &mut Ui, tx| {
                 let n = s.profile_name.text.trim().to_string();
                 if n.is_empty() {
+                    s.toast("Name the profile first: Work, Personal…", false, tx);
                     return;
                 }
                 s.cfg.snapshot(&n);
@@ -1189,9 +1190,10 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
             .child(rule())
             .child(text(format!("Macros: say “run <phrase>” to run a command. Ones that ask wait for a {} press.", crate::hypr::pretty(&s.cfg, "dictate"))).font(small()).color(ink3()).wrap())
             .child(macros)
-            .child(row().gap(10.0).items_end().flex_wrap().child(field("Phrase", line_input(&s.m_phrase, "m-phrase", "deploy staging", false, |s| &mut s.m_phrase))).child(field("Command", line_input(&s.m_cmd, "m-cmd", "~/bin/deploy staging", true, |s| &mut s.m_cmd))).child(button_primary("m-add", "Add", |s: &mut Ui, _| {
+            .child(row().gap(10.0).items_end().flex_wrap().child(field("Phrase", line_input(&s.m_phrase, "m-phrase", "deploy staging", false, |s| &mut s.m_phrase))).child(field("Command", line_input(&s.m_cmd, "m-cmd", "~/bin/deploy staging", true, |s| &mut s.m_cmd))).child(button_primary("m-add", "Add", |s: &mut Ui, tx| {
                 let (p, cmd) = (s.m_phrase.text.trim().to_lowercase(), s.m_cmd.text.trim().to_string());
                 if p.is_empty() || cmd.is_empty() {
+                    s.toast(if p.is_empty() { "Give the macro a phrase to say" } else { "Give the macro a command to run" }, false, tx);
                     return;
                 }
                 s.cfg.macros.retain(|m| m.phrase != p);
