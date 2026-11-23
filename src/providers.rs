@@ -362,10 +362,8 @@ pub fn romanize_hindi(text: &str) -> String {
         while !rest.is_char_boundary(cut) {
             cut -= 1;
         }
-        if cut < rest.len() {
-            if let Some(sp) = rest[..cut].rfind(' ') {
-                cut = sp + 1;
-            }
+        if cut < rest.len() && let Some(sp) = rest[..cut].rfind(' ') {
+            cut = sp + 1;
         }
         let piece = &rest[..cut];
         rest = &rest[cut..];
@@ -635,12 +633,8 @@ pub fn verify(provider: &str, key: &str) -> Result<String, String> {
     let resp = res?;
     let ms = t.elapsed().as_millis();
     let mut note = format!("{ms} ms");
-    if provider == "openrouter" {
-        if let Ok(v) = resp.into_json::<Value>() {
-            if let Some(l) = v["data"]["limit_remaining"].as_f64() {
-                note.push_str(&format!(" · ${l:.2} left"));
-            }
-        }
+    if provider == "openrouter" && let Ok(v) = resp.into_json::<Value>() && let Some(l) = v["data"]["limit_remaining"].as_f64() {
+        note.push_str(&format!(" · ${l:.2} left"));
     }
     Ok(note)
 }
