@@ -289,13 +289,26 @@ fn provider_card(s: &Ui, _cx: &Cx<Ui>, p: &'static str) -> El {
                             .on_submit(move |s: &mut Ui, tx| save_key(s, p, tx)),
                     ),
             )
+            .child(if present {
+                button(&format!("cancel-{p}"), "Cancel", move |s: &mut Ui, _| {
+                    let k = s.keys.get_mut(p).unwrap();
+                    k.edit.clear();
+                    k.editing = false;
+                })
+            } else {
+                el()
+            })
             .child(button_primary(&format!("save-{p}"), "Save", move |s: &mut Ui, tx| save_key(s, p, tx)))
     } else {
         row()
             .gap(8.0)
             .items_center()
             .child(well().grow(1.0).h(40.0).px(12.0).center_y().child(text(f.masked.clone().unwrap_or_default()).font(mono(12.0)).color(ink2())))
-            .child(button(&format!("replace-{p}"), "Replace", move |s: &mut Ui, _| s.keys.get_mut(p).unwrap().editing = true))
+            .child(button(&format!("replace-{p}"), "Replace", move |s: &mut Ui, _| {
+                let k = s.keys.get_mut(p).unwrap();
+                k.editing = true;
+                k.edit.focused = true;
+            }))
     };
     let mut actions = row().gap(8.0);
     if present {
