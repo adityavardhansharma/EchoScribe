@@ -162,7 +162,9 @@ fn spawn_capture() -> std::io::Result<Child> {
 }
 
 fn spawn_capture_from(mic: &str) -> std::io::Result<Child> {
-    let mut args: Vec<&str> = vec!["--rate", "16000", "--channels", "1", "--format", "s16"];
+    // `--raw`: piped to stdout without it, pw-record 1.6 writes a `.snd` container (a header,
+    // then big-endian samples), which read as little-endian PCM is full-scale noise.
+    let mut args: Vec<&str> = vec!["--raw", "--rate", "16000", "--channels", "1", "--format", "s16"];
     if !mic.is_empty() {
         args.extend(["--target", mic]);
     }
