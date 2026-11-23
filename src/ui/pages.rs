@@ -473,10 +473,16 @@ pub fn models(s: &Ui, _cx: &Cx<Ui>) -> El {
                     .gap(14.0)
                     .items_center()
                     .fill(if is_def { warm().alpha(0.035) } else { Color::TRANSPARENT })
-                    .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text(providers::model_of(&id).to_string()).font(mono(13.0)).color(if is_def { warm() } else { ink() }).max_lines(1)).child(text(note).font(small()).color(ink3())))
-                    .child(text(providers::label(&prov)).font(TextStyle::new(12.5, 400.0)).color(ink2()).w(90.0))
-                    .child(text(good).font(TextStyle::new(12.5, 400.0)).color(ink2()).w(150.0).max_lines(1))
-                    .child(text(lat).font(mono(11.5)).color(ink3()).w(80.0))
+                    // Name over one line of facts, so the row fits a narrow window with its keys.
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(160.0)
+                            .gap(3.0)
+                            .child(text(providers::model_of(&id).to_string()).font(mono(13.0)).color(if is_def { warm() } else { ink() }).max_lines(1))
+                            .child(text(format!("{} · {good} · {lat}", providers::label(&prov))).font(small()).color(ink2()).max_lines(1))
+                            .child(text(note).font(small()).color(ink3()).max_lines(1)),
+                    )
                     .child(if has_key { led(Some(ok())) } else { led(None) })
                     .child(row().gap(6.0).child(chip(format!("def-{id}"), hypr::pretty(&s.cfg, "dictate"), is_def, Box::new(move |s: &mut Ui| {
                         s.cfg.model = a.clone();
