@@ -535,11 +535,11 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
     let mut say = row().flex_wrap().gaps(2.0, 7.0).items_end().grow(1.0).min_w(320.0);
     for (t, loud) in [
         ("This week you said".to_string(), false),
-        (format!("{} words", st.words_week), true),
+        (count(st.words_week, "word", "words"), true),
         ("at".to_string(), false),
         (format!("{:.0} a minute,", st.wpm), true),
         ("saved".to_string(), false),
-        (format!("{:.0} minutes", st.saved_min), true),
+        (count(st.saved_min.round() as usize, "minute", "minutes"), true),
         ("of typing, and kept a".to_string(), false),
         (format!("{}-day streak.", st.streak), true),
     ] {
@@ -606,6 +606,10 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
             .child(row().justify_between().gap(12.0).child(text(meta).font(mono(11.0)).color(faint()).max_lines(1)).child(text(format!("{:.2} s", e.latency_ms as f32 / 1000.0)).font(mono(11.0)).color(faint())))
             .child(text(e.text.clone()).font(TextStyle::new(14.0, 400.0).lh(22.0)).color(if on { c("#F2F0EC") } else { c("#B4B4BC") }).wrap().max_lines(3));
         list = list.child(row().key(format!("h-{}", e.at)).role("button").label(e.text.clone()).gap(22.0).on_press(move |s: &mut Ui| select_entry(s, idx)).child(node).child(card));
+    }
+    let matching = s.history.iter().filter(|e| (q.is_empty() || e.text.to_lowercase().contains(&q)) && (s.hist_app.is_empty() || e.app == s.hist_app)).count();
+    if matching > items.len() {
+        list = list.child(text(format!("The latest {} of {}. Search to find older ones.", items.len(), count(matching, "dictation", "dictations"))).font(small()).color(faint()).pl(32.0).pt(14.0));
     }
     if items.is_empty() {
         list = list.child(text(if s.history.is_empty() { format!("Nothing yet. Hold {} anywhere and speak.", crate::hypr::pretty(&s.cfg, "dictate")) } else { "Nothing matches.".to_string() }).font(body()).color(ink3()).pl(32.0).pt(20.0));

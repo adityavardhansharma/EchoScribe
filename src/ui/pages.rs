@@ -93,19 +93,23 @@ pub fn home(s: &Ui, cx: &Cx<Ui>) -> El {
             say = std::mem::replace(&mut say, row()).child(text(w.to_string()).font(TextStyle::new(24.0, if loud { 600.0 } else { 400.0 }).tracking(-0.5).lh(36.0).features("'tnum' 1")).color(if loud { ink() } else { ink3() }));
         }
     };
-    if today.is_empty() {
+    if s.history.is_empty() {
+        put("Nothing said yet. Your first sentence starts the tape.", false);
+    } else if today.is_empty() {
         put("Nothing said yet today. Your words usually land in", false);
         put(&format!("{avg:.2} seconds."), true);
     } else {
         put("Today you said", false);
-        put(&format!("{words} words"), true);
+        put(&count(words, "word", "words"), true);
         put("in", false);
-        put(&format!("{} dictation{}.", today.len(), if today.len() == 1 { "" } else { "s" }), true);
-        put("They landed in", false);
+        put(&format!("{}.", count(today.len(), "dictation", "dictations")), true);
+        put(if today.len() == 1 { "It landed in" } else { "They landed in" }, false);
         put(&format!("{avg:.2} seconds"), true);
-        put("and saved you", false);
-        put(&format!("{saved:.0} minutes"), true);
-        put("of typing.", false);
+        if saved >= 1.0 {
+            put("and saved you", false);
+            put(&count(saved.round() as usize, "minute", "minutes"), true);
+            put("of typing.", false);
+        }
     }
     // The day as a reel of tape: one length per dictation, as long as it had words.
     let inks = [ember(), amber(), volt(), violet(), ok()];
