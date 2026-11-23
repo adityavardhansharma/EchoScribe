@@ -122,7 +122,11 @@ pub fn load(keep_days: u32) -> Vec<Entry> {
 pub fn rewrite(entries_newest_first: &[Entry]) {
     let _ = std::fs::create_dir_all(data_dir());
     let text: String = entries_newest_first.iter().rev().filter_map(encode).map(|l| l + "\n").collect();
-    let _ = std::fs::write(path(), text);
+    // Beside the file, then over it: a crash mid-write must not cost the whole history.
+    let tmp = path().with_extension("jsonl.tmp");
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path());
+    }
 }
 
 /// Writes the history as Markdown into the data folder; returns the file.
