@@ -355,7 +355,10 @@ fn run_app(open: bool) {
                 // A little celebration at word milestones.
                 let after = words(&s.history);
                 if let Some(m) = [1_000, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000].into_iter().find(|m| before < *m && after >= *m) {
-                    s.say(format!("✦ {} words dictated. That's {} hours you didn't type.", m.to_string().as_bytes().rchunks(3).rev().map(|c| std::str::from_utf8(c).unwrap_or("")).collect::<Vec<_>>().join(","), m / 2400), true);
+                    // At 40 words a minute of typing.
+                    let mins = m / 40;
+                    let spared = if mins < 120 { format!("{mins} minutes") } else { format!("{} hours", mins / 60) };
+                    s.say(format!("✦ {} words dictated. That's {spared} you didn't type.", m.to_string().as_bytes().rchunks(3).rev().map(|c| std::str::from_utf8(c).unwrap_or("")).collect::<Vec<_>>().join(",")), true);
                 }
             }
             if matches!(p3, Phase::Listening { near_cap: false, .. }) {
