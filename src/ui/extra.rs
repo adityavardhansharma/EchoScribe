@@ -64,10 +64,8 @@ pub fn home_banner(s: &Ui) -> El {
                 })),
         );
     }
-    if let Phase::Done { unsure, .. } = &s.phase {
-        if !unsure.is_empty() {
-            b = b.child(row().h(40.0).px(16.0).gap(10.0).items_center().radius(20.0).fill(warm().alpha(0.05)).border(1.0, warm().alpha(0.25)).child(text(format!("Not sure about: {}", unsure.join(", "))).font(small()).color(warm())));
-        }
+    if let Phase::Done { unsure, .. } = &s.phase && !unsure.is_empty() {
+        b = b.child(row().h(40.0).px(16.0).gap(10.0).items_center().radius(20.0).fill(warm().alpha(0.05)).border(1.0, warm().alpha(0.25)).child(text(format!("Not sure about: {}", unsure.join(", "))).font(small()).color(warm())));
     }
     if s.cfg.incognito {
         b = b.child(row().h(40.0).px(16.0).gap(10.0).items_center().radius(20.0).border(1.0, white(0.12)).child(led(None)).child(text("Incognito: nothing is kept or learned").font(small()).color(ink2())));
