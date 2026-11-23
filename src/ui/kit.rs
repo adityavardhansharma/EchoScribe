@@ -377,6 +377,21 @@ pub fn keycap(label_text: &str, down: bool, bound: bool) -> El {
     k
 }
 
+/// An action's shortcut as keycaps, its last key lit (the one you press or hold), or a quiet
+/// "no key" when the user cleared it. Follows whatever was set on the Hotkeys page.
+pub fn chord(cfg: &crate::config::Config, id: &str, down: bool) -> El {
+    let caps = crate::hypr::caps(&crate::hypr::combo(cfg, id));
+    if caps.is_empty() {
+        return text("no key").font(mono(11.0)).color(faint());
+    }
+    let n = caps.len();
+    let mut r = row().gap(4.0).items_center();
+    for (i, k) in caps.iter().enumerate() {
+        r = r.child(keycap(k, down, i + 1 == n));
+    }
+    r
+}
+
 thread_local! {
     static CUES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
