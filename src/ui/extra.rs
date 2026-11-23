@@ -1209,7 +1209,7 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 } else {
                     button_primary("ob-providers", "Add a key", |s: &mut Ui, _| {
                         s.onboarding = false;
-                        s.page = Page::Providers;
+                        super::go(s, Page::Providers);
                     })
                 }))
         }
@@ -1230,7 +1230,7 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         2 => col()
             .gap(20.0)
             .child(text("Try it here.").font(display(34.0)).color(ink()))
-            .child(text("Click the box, hold Right Ctrl, say a sentence with an “um” in it, and let go.").font(TextStyle::new(14.0, 400.0)).color(c("#8F8F97")))
+            .child(text(format!("Click the box, hold {}, say a sentence with an “um” in it, and let go.", crate::hypr::pretty(&s.cfg, "dictate"))).font(TextStyle::new(14.0, 400.0)).color(c("#8F8F97")))
             .child(well().w_full().min_h(110.0).padding(16.0).child(text_input(&s.practice, TextStyle::new(15.0, 400.0).lh(24.0)).key("practice").w_full().color(ink()).placeholder("Your words land here…", faint()).on_edit(|s: &mut Ui| &mut s.practice)))
             .child(row().gap(10.0).justify_end().child(next("Next: hotkeys"))),
         _ => col()
@@ -1239,9 +1239,9 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             .child(
                 col()
                     .gap(10.0)
-                    .child(row().gap(12.0).items_center().child(keycap("Right Ctrl", false, true)).child(text("hold to dictate · double-tap for hands-free").font(small()).color(ink2())))
-                    .child(row().gap(12.0).items_center().child(keycap("Right Alt", false, true)).child(text("hold with text selected to change it").font(small()).color(ink2())))
-                    .child(row().gap(4.0).items_center().child(keycap("Super", false, false)).child(keycap("Ctrl", false, false)).child(keycap("Space", false, true)).child(text("actions palette").font(small()).color(ink2()).ml(8.0))),
+                    .child(row().gap(12.0).items_center().child(chord(&s.cfg, "dictate", false)).child(text("hold to dictate · double-tap for hands-free").font(small()).color(ink2())))
+                    .child(row().gap(12.0).items_center().child(chord(&s.cfg, "command", false)).child(text("hold with text selected to change it").font(small()).color(ink2())))
+                    .child(row().gap(12.0).items_center().child(chord(&s.cfg, "palette", false)).child(text("actions palette").font(small()).color(ink2()))),
             )
             .child(text("EchoScribe takes these keys in Hyprland when it starts, from whatever had them. Change any of them on the Hotkeys page.").font(small()).color(ink3()).wrap())
             .child(row().gap(10.0).justify_end().child(button("ob-write", "Claim them now", |s: &mut Ui, tx| {
@@ -1267,15 +1267,17 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 /// themselves off), clickable, and the card goes away when done or put away.
 pub fn setup_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     let key = s.keys.values().any(|k| !matches!(k.state, super::KeyState::Missing | super::KeyState::Bad(_)));
-    let steps: [(&str, &str, bool, fn(&mut Ui)); 5] = [
-        ("Add a provider key", "Deepgram for speed, Sarvam for Hindi", key, |s| super::go(s, Page::Providers)),
-        ("Claim the hotkeys", "Right Ctrl to talk, Right Alt to edit", s.hotkeys_ok, |s| super::go(s, Page::Hotkeys)),
-        ("Dictate once", "Hold Right Ctrl, say a sentence, let go", !s.history.is_empty(), |s| s.send(Cmd::Start { model: None, slot: None })),
-        ("Teach it a word", "A name it keeps getting wrong", !s.cfg.words.is_empty(), |s| super::go(s, Page::Cleanup)),
-        ("Give each app a voice", "Casual in Slack, formal in Gmail", s.cfg.persona_mode != "auto" || s.history.iter().take(30).any(|e| !e.persona.is_empty() && e.persona != "Clean"), |s| super::go(s, Page::Style)),
+    let (talk, edit) = (crate::hypr::pretty(&s.cfg, "dictate"), crate::hypr::pretty(&s.cfg, "command"));
+    let steps: [(&str, String, bool, fn(&mut Ui)); 5] = [
+        ("Add a provider key", "Deepgram for speed, Sarvam for Hindi".into(), key, |s| super::go(s, Page::Providers)),
+        ("Claim the hotkeys", format!("{talk} to talk, {edit} to edit"), s.hotkeys_ok, |s| super::go(s, Page::Hotkeys)),
+        ("Dictate once", format!("Hold {talk}, say a sentence, let go"), !s.history.is_empty(), |s| s.send(Cmd::Start { model: None, slot: None })),
+        ("Teach it a word", "A name it keeps getting wrong".into(), !s.cfg.words.is_empty(), |s| super::go(s, Page::Cleanup)),
+        ("Give each app a voice", "Casual in Slack, formal in Gmail".into(), s.cfg.persona_mode != "auto" || s.history.iter().take(30).any(|e| !e.persona.is_empty() && e.persona != "Clean"), |s| super::go(s, Page::Style)),
     ];
     let done = steps.iter().filter(|x| x.2).count();
-    if s.cfg.setup_dismissed || done == steps.len() {
+    let total = steps.len();
+    if s.cfg.setup_dismissed || done == total {
         return el();
     }
     let mut bar = row().gap(4.0).w(160.0);
@@ -1318,7 +1320,7 @@ pub fn setup_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             row()
                 .gap(14.0)
                 .items_center()
-                .child(label(&format!("Make it yours · {done} of 5")))
+                .child(label(&format!("Make it yours · {done} of {total}")))
                 .child(bar)
                 .child(el().grow(1.0))
                 .child(button("setup-hide", "Put away", |s: &mut Ui, _| {
