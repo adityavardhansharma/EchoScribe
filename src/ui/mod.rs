@@ -560,7 +560,7 @@ pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
             return true;
         }
         if s.page == Page::Advanced {
-            s.page = Page::Settings;
+            go(s, Page::Settings);
             return true;
         }
         return false;

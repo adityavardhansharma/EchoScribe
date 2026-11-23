@@ -905,8 +905,4 @@ fn templates(s: &Ui, _cx: &Cx<Ui>) -> El {
         .child(add)
 }
 
-#[allow(dead_code)]
-pub fn open_style(s: &mut Ui, tab: &'static str) {
-    s.page = Page::Style;
-    s.style_tab = tab;
-}
+

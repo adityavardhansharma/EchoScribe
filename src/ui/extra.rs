@@ -353,32 +353,32 @@ pub struct Dest {
 
 pub const DESTS: [Dest; 24] = [
     Dest { name: "Keyboard shortcuts", hint: "?", go: |s| s.shortcuts_open = true },
-    Dest { name: "Home", hint: "the stage", go: |s| s.page = Page::Home },
-    Dest { name: "Providers and API keys", hint: "keyring", go: |s| s.page = Page::Providers },
-    Dest { name: "Transcription models", hint: "pipeline", go: |s| s.page = Page::Models },
-    Dest { name: "Cleanup engine", hint: "words", go: |s| s.page = Page::Cleanup },
-    Dest { name: "Dictionary words", hint: "close matches", go: |s| s.page = Page::Cleanup },
+    Dest { name: "Home", hint: "the stage", go: |s| super::go(s, Page::Home) },
+    Dest { name: "Providers and API keys", hint: "keyring", go: |s| super::go(s, Page::Providers) },
+    Dest { name: "Transcription models", hint: "pipeline", go: |s| super::go(s, Page::Models) },
+    Dest { name: "Cleanup engine", hint: "words", go: |s| super::go(s, Page::Cleanup) },
+    Dest { name: "Dictionary words", hint: "close matches", go: |s| super::go(s, Page::Cleanup) },
     Dest { name: "App rules", hint: "style", go: |s| {
-        s.page = Page::Style;
+        super::go(s, Page::Style);
         s.style_tab = "Apps";
     } },
     Dest { name: "Personalities", hint: "style", go: |s| {
-        s.page = Page::Style;
+        super::go(s, Page::Style);
         s.style_tab = "Personalities";
     } },
     Dest { name: "Command mode and actions", hint: "style", go: |s| {
-        s.page = Page::Style;
+        super::go(s, Page::Style);
         s.style_tab = "Actions";
     } },
     Dest { name: "Snippets", hint: "style", go: |s| {
-        s.page = Page::Style;
+        super::go(s, Page::Style);
         s.style_tab = "Snippets";
     } },
-    Dest { name: "Notes", hint: "scratchpad", go: |s| s.page = Page::Notes },
-    Dest { name: "Hotkeys and Hyprland bindings", hint: "keys", go: |s| s.page = Page::Hotkeys },
-    Dest { name: "Overlay look", hint: "capsule", go: |s| s.page = Page::Overlay },
-    Dest { name: "History and stats", hint: "everything you said", go: |s| s.page = Page::History },
-    Dest { name: "Settings", hint: "everything else", go: |s| s.page = Page::Settings },
+    Dest { name: "Notes", hint: "scratchpad", go: |s| super::go(s, Page::Notes) },
+    Dest { name: "Hotkeys and Hyprland bindings", hint: "keys", go: |s| super::go(s, Page::Hotkeys) },
+    Dest { name: "Overlay look", hint: "capsule", go: |s| super::go(s, Page::Overlay) },
+    Dest { name: "History and stats", hint: "everything you said", go: |s| super::go(s, Page::History) },
+    Dest { name: "Settings", hint: "everything else", go: |s| super::go(s, Page::Settings) },
     Dest { name: "Spending and budget", hint: "settings", go: |s| {
         super::go(s, Page::Settings);
         s.settings_tab = "Privacy";

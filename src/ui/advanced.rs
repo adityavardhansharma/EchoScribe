@@ -11,7 +11,7 @@ use crate::{applog, doctor, netlog};
 pub const TABS: [&str; 4] = ["Network", "Log", "Diagnostics", "Data"];
 
 pub fn open(s: &mut Ui) {
-    s.page = Page::Advanced;
+    super::go(s, Page::Advanced);
     refresh(s);
 }
 
@@ -40,7 +40,7 @@ pub fn page(s: &Ui, cx: &Cx<Ui>) -> El {
                     s.adv_tab = TABS.iter().copied().find(|t| *t == v).unwrap_or("Network");
                 }))
                 .child(button("adv-refresh", "Refresh", |s: &mut Ui, _| refresh(s)))
-                .child(button("adv-back", "Back to Settings", |s: &mut Ui, _| s.page = Page::Settings)),
+                .child(button("adv-back", "Back to Settings", |s: &mut Ui, _| super::go(s, Page::Settings))),
         );
     let body = match s.adv_tab {
         "Log" => log(s, cx),
