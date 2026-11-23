@@ -187,7 +187,30 @@ fn save_note(s: &mut Ui, tx: &mut Tx) {
 }
 
 pub fn notes_page(s: &Ui, _cx: &Cx<Ui>) -> El {
-    let mut list = col().key("note-list").w(320.0).gap(6.0);
+    let mut list = col().key("note-list").w(320.0).gap(6.0).child(
+        row()
+            .key("note-new")
+            .role("button")
+            .label("New note")
+            .w_full()
+            .h(44.0)
+            .px(16.0)
+            .gap(10.0)
+            .items_center()
+            .radius(14.0)
+            .border(1.0, white(0.08))
+            .hover(white(0.04))
+            .press_scale(0.98)
+            .mb(6.0)
+            .on_press(|s: &mut Ui| {
+                flush_note(s);
+                let id = notes::add("Untitled", "", "note");
+                s.notes = notes::load();
+                select_note(s, &id);
+            })
+            .child(text("+").font(TextStyle::new(16.0, 500.0)).color(warm()))
+            .child(text("New note").font(TextStyle::new(13.5, 500.0)).color(ink2())),
+    );
     for n in &s.notes {
         let on = n.id == s.note_sel;
         let (day, time) = history::when(n.at);
