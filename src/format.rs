@@ -702,7 +702,7 @@ fn letter(w: &str) -> Option<char> {
     unit(w).filter(|u| *u < 10).map(|u| char::from(b'0' + u as u8))
 }
 
-/// "spell r a v i n d r a" / "spelled capital r a v i" → "Ravi…"; letters can also arrive as
+/// "spell r a v i" → "ravi", "spelled capital r a v i" → "Ravi"; letters can also arrive as
 /// "R-A-V-I" or "R.A.V.I." from the transcriber.
 fn spell(v: Vec<Tok>, spelled: &mut Vec<String>) -> Vec<Tok> {
     let mut out: Vec<Tok> = Vec::with_capacity(v.len());
@@ -748,10 +748,10 @@ fn spell(v: Vec<Tok>, spelled: &mut Vec<String>) -> Vec<Tok> {
                 }
             }
             if s.chars().count() >= 2 {
-                // A name gets a capital unless it was spelled with explicit capitals elsewhere.
-                let word = if s.chars().any(|c| c.is_uppercase()) { s.clone() } else { s.clone() };
-                spelled.push(word.clone());
-                out.push(Tok { w: word, tail: v[k - 1].tail.clone(), glue: v[i].glue });
+                // Exactly as spelled: capitals only where you said "capital" (usernames and
+                // handles are often lower case).
+                spelled.push(s.clone());
+                out.push(Tok { w: s, tail: v[k - 1].tail.clone(), glue: v[i].glue });
                 i = k;
                 continue;
             }
