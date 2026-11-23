@@ -147,7 +147,7 @@ fn api(line: &str) -> String {
     }
 }
 
-/// Headless render for checking the design: `echoscribe snap out.png [scene]`.
+/// Headless render for checking the design: `echoscribe snap out.png [scene] [--size WxH]`.
 fn snap(args: &[String]) {
     let out = args.get(1).cloned().unwrap_or_else(|| "echoscribe.png".into());
     let mut rune_args = vec!["--snap".to_string(), out];
@@ -155,6 +155,8 @@ fn snap(args: &[String]) {
         rune_args.push("--scene".into());
         rune_args.push(scene.clone());
     }
+    // Anything after the scene goes to Rune as is: `--size 1024x680` checks a narrow window.
+    rune_args.extend(args.iter().skip(3).cloned());
     rune::App::new(rune::AppSpec::<ui::Ui> { scenes: ui::SCENES, on_key: Some(ui::on_key), setup: Some(|_, w| appicon::set_waker(w)), ..rune::AppSpec::new("EchoScribe", (1280.0, 860.0), ui::Ui::new, ui::view) })
         .compositor(ui::fx::Fx::new(ui::mood))
         .args(rune_args)
