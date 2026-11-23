@@ -1254,6 +1254,8 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
 
 pub fn onboarding(s: &Ui, _cx: &Cx<Ui>) -> El {
     let has_legacy = s.legacy.found && !s.legacy.keys.is_empty();
+    // Keys already in the keyring (imported before, or added by hand): nothing to ask for.
+    let has_keys = s.keys.values().any(|k| k.masked.is_some());
     let steps = ["Keys", "Microphone", "Practice", "Hotkeys"];
     let mut dots = row().gap(6.0);
     for (i, _) in steps.iter().enumerate() {
@@ -1279,8 +1281,8 @@ pub fn onboarding(s: &Ui, _cx: &Cx<Ui>) -> El {
             }
             col()
                 .gap(20.0)
-                .child(text(if !has_legacy { "Add a key to start." } else if s.onboard_done { "Your keys are locked away." } else { "We found your cloud-dictate setup." }).font(display(34.0)).color(ink()))
-                .child(text(if has_legacy { "Keys move into the system keyring and are blanked in the old plain-text file. Your settings carry over." } else { "EchoScribe needs at least one provider. Deepgram is fastest for English; Sarvam is best for Hindi." }).font(TextStyle::new(14.0, 400.0).lh(22.0)).color(c("#8F8F97")).wrap())
+                .child(text(if has_legacy && !s.onboard_done { "We found your cloud-dictate setup." } else if has_legacy || has_keys { "Your keys are locked away." } else { "Add a key to start." }).font(display(34.0)).color(ink()))
+                .child(text(if has_legacy && !s.onboard_done { "Keys move into the system keyring and are blanked in the old plain-text file. Your settings carry over." } else if has_legacy || has_keys { "They're in the system keyring, unlocked with your login. Next, check the microphone." } else { "EchoScribe needs at least one provider. Deepgram is fastest for English; Sarvam is best for Hindi." }).font(TextStyle::new(14.0, 400.0).lh(22.0)).color(c("#8F8F97")).wrap())
                 .child(if has_legacy { sunk().w_full().padding(14.0).gap(6.0).child(lines) } else { el() })
                 .child(row().gap(10.0).justify_end().child(button("ob-skip", "Skip setup", |s: &mut Ui, _| {
                     s.onboarding = false;
@@ -1289,7 +1291,7 @@ pub fn onboarding(s: &Ui, _cx: &Cx<Ui>) -> El {
                     s.commit();
                 })).child(if has_legacy && !s.onboard_done {
                     button_primary("ob-move", "Move keys into the keyring", super::pages::import_legacy)
-                } else if has_legacy {
+                } else if has_legacy || has_keys {
                     next("Next: microphone")
                 } else {
                     button_primary("ob-providers", "Add a key", |s: &mut Ui, _| {
