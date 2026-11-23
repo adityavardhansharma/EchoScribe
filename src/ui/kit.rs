@@ -378,6 +378,13 @@ pub fn keycap(label_text: &str, down: bool, bound: bool) -> El {
     k
 }
 
+/// "1 word", "2 words": a count and its noun, with thousands grouped ("12,480 words").
+pub fn count(n: usize, one: &str, many: &str) -> String {
+    let digits = n.to_string();
+    let grouped: Vec<&str> = digits.as_bytes().rchunks(3).rev().map(|c| std::str::from_utf8(c).unwrap_or("")).collect();
+    format!("{} {}", grouped.join(","), if n == 1 { one } else { many })
+}
+
 /// An action's shortcut as keycaps, its last key lit (the one you press or hold), or a quiet
 /// "no key" when the user cleared it. Follows whatever was set on the Hotkeys page.
 pub fn chord(cfg: &crate::config::Config, id: &str, down: bool) -> El {
