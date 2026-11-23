@@ -562,7 +562,9 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
     }
 
     let r = &s.cfg.cleanup.rules;
-    let rules: [(&str, &str, &str, bool, fn(&mut Ui)); 5] = [
+    // (key, title, example, on, flip)
+    type Rule = (&'static str, &'static str, &'static str, bool, fn(&mut Ui));
+    let rules: [Rule; 5] = [
         ("r-fillers", "Remove fillers and false starts", "um, uh, repeated fragments", r.fillers, |s| s.cfg.cleanup.rules.fillers ^= true),
         ("r-corr", "Apply self-corrections", "“X, no wait, Y” keeps Y", r.corrections, |s| s.cfg.cleanup.rules.corrections ^= true),
         ("r-punct", "Spoken punctuation and layout", "“new line”, “comma”, “new paragraph”", r.punctuation, |s| s.cfg.cleanup.rules.punctuation ^= true),

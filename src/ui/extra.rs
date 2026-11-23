@@ -1366,7 +1366,9 @@ pub fn onboarding(s: &Ui, _cx: &Cx<Ui>) -> El {
 pub fn setup_card(s: &Ui, _cx: &Cx<Ui>) -> El {
     let key = s.keys.values().any(|k| !matches!(k.state, super::KeyState::Missing | super::KeyState::Bad(_)));
     let (talk, edit) = (crate::hypr::pretty(&s.cfg, "dictate"), crate::hypr::pretty(&s.cfg, "command"));
-    let steps: [(&str, String, bool, fn(&mut Ui)); 5] = [
+    // (title, hint, done, where it goes)
+    type Step = (&'static str, String, bool, fn(&mut Ui));
+    let steps: [Step; 5] = [
         ("Add a provider key", "Deepgram for speed, Sarvam for Hindi".into(), key, |s| super::go(s, Page::Providers)),
         ("Claim the hotkeys", format!("{talk} to talk, {edit} to edit"), s.hotkeys_ok, |s| super::go(s, Page::Hotkeys)),
         ("Dictate once", format!("Hold {talk}, say a sentence, let go"), !s.history.is_empty(), |s| s.send(Cmd::Start { model: None, slot: None })),
