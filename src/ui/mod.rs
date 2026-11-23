@@ -119,6 +119,10 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
         advanced::open(s);
     }),
     ("onboarding", |s| s.onboarding = true),
+    ("shortcuts", |s| {
+        s.onboarding = false;
+        s.shortcuts_open = true;
+    }),
     ("hotkeys-recording", |s| {
         s.onboarding = false;
         s.page = Page::Hotkeys;

@@ -1331,38 +1331,32 @@ pub fn setup_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
 // ---------------------------------------------------------------- shortcut sheet
 
-pub fn shortcuts(_s: &Ui) -> El {
-    let rows: [(&str, &[&str]); 18] = [
-        ("Dictate (hold) · hands-free (double-tap)", &["Right Ctrl"]),
-        ("Edit the selection · write", &["Right Alt"]),
-        ("Actions palette", &["Super", "Ctrl", "Space"]),
-        ("Pause / resume", &["Super", "Ctrl", "."]),
-        ("Paste last dictation", &["Super", "Ctrl", "V"]),
-        ("Undo last dictation", &["Super", "Ctrl", "Z"]),
-        ("Undo cleanup (raw words)", &["Super", "Ctrl", "U"]),
-        ("Retry a failed one", &["Super", "Ctrl", "R"]),
-        ("Hinglish on / off", &["Super", "Ctrl", "H"]),
-        ("Code mode", &["Super", "Ctrl", "C"]),
-        ("Next personality", &["Super", "Ctrl", "P"]),
-        ("Note · long-form", &["Super", "Ctrl", "N / L"]),
-        ("Read aloud", &["Super", "Ctrl", "S"]),
-        ("Incognito", &["Super", "Ctrl", "I"]),
-        ("Find anything", &["Ctrl", "K"]),
-        ("Dock pages", &["Ctrl", "1 – 0"]),
-        ("Settings", &["Ctrl", ","]),
-        ("This sheet", &["?"]),
-    ];
-    let mut grid = col().gap(2.0);
-    for (what, keys) in rows {
-        let mut caps = row().gap(4.0);
-        for k in keys {
-            caps = caps.child(keycap(k, false, false));
+pub fn shortcuts(s: &Ui) -> El {
+    // Everything Hyprland runs for us, as set on the Hotkeys page, in two columns; then the
+    // keys that only work in this window.
+    let anywhere: Vec<(&str, El)> = crate::hypr::ACTS.iter().map(|a| (a.title, chord(&s.cfg, a.id, false))).chain([("Cancel a recording", keycap("Esc", false, false))]).collect();
+    let half = anywhere.len().div_ceil(2);
+    let mut cols = row().gap(28.0).items_start();
+    let mut items = anywhere.into_iter();
+    for _ in 0..2 {
+        let mut c = col().grow(1.0).w(0.0).min_w(0.0).gap(2.0);
+        for (what, keys) in items.by_ref().take(half) {
+            c = c.child(row().h(36.0).gap(12.0).items_center().child(text(what).font(small()).color(ink2()).grow(1.0).min_w(0.0).max_lines(1)).child(keys));
         }
-        grid = grid.child(row().h(40.0).px(6.0).gap(16.0).items_center().child(text(what).font(body()).color(ink2()).grow(1.0)).child(caps));
+        cols = cols.child(c);
     }
+    let mut here = row().gap(22.0).flex_wrap().items_center();
+    for (what, keys) in [("Find anything", &["Ctrl", "K"][..]), ("Pages", &["Ctrl", "1 – 0"]), ("Settings", &["Ctrl", ","]), ("This sheet", &["?"])] {
+        let mut r = row().gap(4.0).items_center().child(text(what).font(small()).color(ink3()).mr(6.0));
+        for k in keys {
+            r = r.child(keycap(k, false, false));
+        }
+        here = here.child(r);
+    }
+    let grid = col().gap(18.0).child(label("Anywhere")).child(cols).child(rule()).child(label("In this window")).child(here);
     let sheet = col()
         .key("shortcuts")
-        .w(620.0)
+        .w(820.0)
         .padding(26.0)
         .gap(16.0)
         .radius(22.0)
@@ -1370,7 +1364,10 @@ pub fn shortcuts(_s: &Ui) -> El {
         .border(1.0, white(0.09))
         .shadow(30.0, 80.0, black(0.8))
         .modal(true, |s: &mut Ui| s.shortcuts_open = false)
-        .child(row().justify_between().items_center().child(text("Shortcuts").font(display(28.0)).color(ink())).child(text("esc closes").font(mono(11.0)).color(faint())))
+        .child(row().justify_between().items_center().child(text("Shortcuts").font(display(28.0)).color(ink())).child(row().gap(14.0).items_center().child(button("sheet-edit", "Change them", |s: &mut Ui, _| {
+            s.shortcuts_open = false;
+            super::go(s, Page::Hotkeys);
+        })).child(text("esc closes").font(mono(11.0)).color(faint()))))
         .child(grid);
     row().key("shortcuts-scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().fill(black(0.55)).backdrop_blur(8.0).transition(rune::Transition::opacity()).on_press(|s: &mut Ui| s.shortcuts_open = false).child(sheet)
 }
