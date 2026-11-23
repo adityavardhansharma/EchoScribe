@@ -28,11 +28,34 @@ pub fn load() -> Vec<Note> {
     v
 }
 
+/// Written beside the file and renamed over it, so a crash mid-write never leaves half a file.
 pub fn save(notes: &[Note]) {
     let _ = std::fs::create_dir_all(data_dir());
     if let Ok(s) = serde_json::to_string_pretty(notes) {
-        let _ = std::fs::write(path(), s);
+        let tmp = path().with_extension("json.tmp");
+        if std::fs::write(&tmp, s).is_ok() {
+            let _ = std::fs::rename(&tmp, path());
+        }
     }
+}
+
+/// Changes one note as it is on disk now and returns them all. The engine appends dictations
+/// to the scratchpad from another thread, so the window never writes back its own older copy.
+pub fn update(id: &str, f: impl FnOnce(&mut Note)) -> Vec<Note> {
+    let mut v = load();
+    if let Some(n) = v.iter_mut().find(|n| n.id == id) {
+        f(n);
+    }
+    save(&v);
+    v
+}
+
+/// Removes one note as it is on disk now and returns what's left.
+pub fn remove(id: &str) -> Vec<Note> {
+    let mut v = load();
+    v.retain(|n| n.id != id);
+    save(&v);
+    v
 }
 
 /// Appends a dictation to the scratchpad, on its own paragraph.
