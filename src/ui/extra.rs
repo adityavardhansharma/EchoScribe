@@ -920,10 +920,18 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
                 };
                 s.commit();
             })),
-            setting("s-clear", "Clear history", &format!("Deletes all {} saved dictations. Can't be undone.", s.history.len()), danger("clear-h", "Clear", |s: &mut Ui, tx| {
+            setting("s-clear", "Clear history", &format!("Deletes {} from this machine.", count(s.history.len(), "saved dictation", "saved dictations")), danger("clear-h", "Clear", |s: &mut Ui, _| {
+                // Held in memory until the toast goes, so a misclick costs nothing.
+                let kept = history::load(0);
+                if kept.is_empty() {
+                    return;
+                }
                 history::clear();
                 s.history.clear();
-                s.toast("History cleared", true, tx);
+                s.toast_undo(format!("{} cleared", count(kept.len(), "dictation", "dictations")), move |s| {
+                    history::rewrite(&kept);
+                    s.history = history::load(s.cfg.history_days);
+                });
             })),
         ],
     );
