@@ -845,15 +845,16 @@ pub fn hotkeys(s: &Ui, _cx: &Cx<Ui>) -> El {
     let lit: Vec<String> = hypr::ACTS.iter().filter_map(|a| hypr::caps(&hypr::combo(&s.cfg, a.id)).pop()).collect();
     let bound = |k: &str| lit.iter().any(|l| l == k);
     let talk = hypr::pretty(&s.cfg, "dictate");
-    let mut top_row = row().gap(10.0).w_full();
+    // Caps may shrink below their label's width so the board fits a narrow window.
+    let mut top_row = row().gap(6.0).w_full();
     for k in fkeys {
-        top_row = top_row.child(keycap(k, false, bound(k)).grow(1.0).h(44.0));
+        top_row = top_row.child(keycap(k, false, bound(k)).w(0.0).grow(1.0).min_w(0.0).px(0.0).h(44.0));
     }
-    let mut bot_row = row().gap(10.0).w_full().mt(18.0);
+    let mut bot_row = row().gap(6.0).w_full().mt(14.0);
     for (k, w) in bottom {
         let is_talk = k == talk;
         let down = is_talk && (s.held_key || s.listening());
-        let mut cap = keycap(k, down, bound(k)).grow(w).h(64.0).items_end().justify_start().pb(10.0);
+        let mut cap = keycap(k, down, bound(k)).w(0.0).grow(w).min_w(0.0).px(7.0).h(64.0).items_end().justify_start().pb(10.0);
         if is_talk {
             cap = cap.key("rctrl").role("button").label("Hold to dictate").on_press(|s: &mut Ui| {
                 if s.listening() { s.send(Cmd::Stop) } else { s.send(Cmd::Start { model: None, slot: None }) }
@@ -862,7 +863,7 @@ pub fn hotkeys(s: &Ui, _cx: &Cx<Ui>) -> El {
         bot_row = bot_row.child(cap);
     }
     let board = panel(s, "board").w_full().padding(28.0).child(top_row).child(bot_row).child(
-        row().mt(16.0).child(text(if s.listening() { format!("Listening… let go of {talk} to send") } else { format!("Keys EchoScribe uses glow from underneath. Press {talk} on the board to try it; change any shortcut below.") }).font(mono(11.5)).color(ink3())),
+        row().mt(16.0).child(text(if s.listening() { format!("Listening… let go of {talk} to send") } else { format!("Keys EchoScribe uses glow from underneath. Press {talk} on the board to try it; change any shortcut below.") }).font(mono(11.5)).color(ink3()).wrap().grow(1.0).min_w(0.0)),
     );
 
     let mut list = col().key("actions").w_full().gap(8.0);
