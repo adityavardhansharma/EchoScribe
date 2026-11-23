@@ -655,7 +655,7 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                         .gap(8.0)
                         .items_center()
                         .child(label(&format!("{day} · {time}")).grow(1.0))
-                        .child(button("h-del", "Delete", move |s: &mut Ui, _| {
+                        .child(danger("h-del", "Delete", move |s: &mut Ui, _| {
                             let Some(i) = s.history.iter().position(|x| x.at == at) else { return };
                             let gone = s.history.remove(i);
                             history::rewrite(&s.history);
@@ -666,6 +666,16 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                                 select_entry(s, i);
                             });
                         }))
+                        .child(if s.hist_editing {
+                            button("h-cancel", "Cancel", move |s: &mut Ui, _| {
+                                if let Some(e) = s.history.iter().find(|e| e.at == at) {
+                                    s.hist_edit.replace_text(e.text.clone());
+                                }
+                                s.hist_editing = false;
+                            })
+                        } else {
+                            el()
+                        })
                         .child(button("h-edit", if s.hist_editing { "Save" } else { "Edit" }, move |s: &mut Ui, _| {
                             if s.hist_editing {
                                 let t = s.hist_edit.text.clone();
