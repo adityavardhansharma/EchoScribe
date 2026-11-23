@@ -923,9 +923,9 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
         }
     };
     let default_label = s.mics.iter().find(|m| m.default).map(|m| m.label.clone()).unwrap_or_else(|| "whatever PipeWire picks".into());
-    picker = picker.child(mic_row("mic-default".into(), "System default".into(), default_label, c2.mic.is_empty(), true, String::new()));
+    picker = picker.child(mic_row("mic-default".into(), "Follow the system".into(), format!("whatever PipeWire's default is · now {default_label}"), c2.mic.is_empty(), true, String::new()));
     for m in &s.mics {
-        picker = picker.child(mic_row(format!("mic-{}", m.name), m.label.clone(), if m.default { "the default right now".into() } else { m.name.clone() }, c2.mic == m.name, true, m.name.clone()));
+        picker = picker.child(mic_row(format!("mic-{}", m.name), m.label.clone(), if m.default { "always this one · it's also the system default now".into() } else { "always this one".into() }, c2.mic == m.name, true, m.name.clone()));
     }
     let phone_now = crate::phone::online();
     picker = picker.child(mic_row(
