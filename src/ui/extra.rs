@@ -1139,7 +1139,7 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .px(4.0)
                 .py(6.0)
                 .gap(12.0)
-                .child(text(format!("Your phone as a microphone and a remote, over the link EchoFiles already keeps with EchoConnect: paired, encrypted, Wi-Fi or Bluetooth. Start a dictation from the phone, or pick Phone above and {} uses its mic.", crate::hypr::pretty(&s.cfg, "dictate"))).font(small()).color(ink3()).wrap())
+                .child(text(format!("Your phone as a microphone and a remote, over the link EchoFiles already keeps with EchoConnect: paired, encrypted, Wi-Fi or Bluetooth. Start a dictation from the phone, or pick Phone under Essentials → Microphone and {} uses its mic.", crate::hypr::pretty(&s.cfg, "dictate"))).font(small()).color(ink3()).wrap())
                 .child(row().gap(10.0).items_center().child(led(Some(if crate::phone::bridged() { ok() } else { c("#3A3A40") }))).child(text(if crate::phone::bridged() { "EchoFiles is linked" } else { "Waiting for EchoFiles (it connects on its own when it runs)" }).font(small()).color(ink2())))
                 .child(if phones.is_empty() { text("No paired phones yet. Pair EchoConnect from EchoFiles → Phone.").font(small()).color(ink3()) } else { phone_list }),
             toggle("s-bridge", "Allow phones to dictate here", "Off ignores EchoConnect's dictation requests", c2.phone_bridge, |c| c.phone_bridge ^= true),
