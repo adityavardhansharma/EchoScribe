@@ -140,6 +140,11 @@ const RECORD: &str = "echoscribe-record";
 
 const INCLUDE: &str = r#"pcall(dofile, os.getenv("HOME") .. "/.config/hypr/echoscribe.lua") -- EchoScribe shortcuts. Keep this last: they take precedence."#;
 
+/// Text safe inside a double-quoted Lua string.
+fn lua_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
+}
+
 pub fn render(cfg: &Config) -> String {
     let mut out = format!(
         r#"-- Managed by EchoScribe and rewritten whenever a shortcut changes: set them in the app
@@ -179,7 +184,7 @@ pcall(hl.define_submap, "{RECORD}", function()
   hl.bind("SUPER + CTRL + ALT + SHIFT + F12", hl.dsp.submap("reset"))
 end)
 "#,
-        exe = exe()
+        exe = lua_escape(&exe())
     );
     for a in ACTS {
         let keys = combo(cfg, a.id);
@@ -361,6 +366,11 @@ mod tests {
         for (i, a) in ACTS.iter().enumerate() {
             assert!(ACTS[i + 1..].iter().all(|b| b.default != a.default && b.id != a.id), "{}", a.id);
         }
+    }
+
+    #[test]
+    fn odd_paths_stay_one_lua_string() {
+        assert_eq!(lua_escape(r#"/home/a "b"\c"#), r#"/home/a \"b\"\\c"#);
     }
 
     #[test]
