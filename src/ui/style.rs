@@ -799,6 +799,7 @@ fn actions(s: &Ui, _cx: &Cx<Ui>) -> El {
 fn add_snippet(s: &mut Ui, tx: &mut Tx) {
     let (t, x) = (s.n_trigger.text.trim().to_string(), s.n_text.text.to_string());
     if t.is_empty() || x.trim().is_empty() {
+        s.toast(if t.is_empty() { "Give it a trigger: what you'll say" } else { "Give it the text to insert" }, false, tx);
         return;
     }
     s.cfg.snippets.retain(|n| !n.trigger.eq_ignore_ascii_case(&t));
