@@ -502,6 +502,9 @@ fn hotkeys_ok() -> bool {
 /// Goes to a dock page the way the dock does (with its refreshes).
 pub fn go(s: &mut Ui, p: Page) {
     hotkeys::cancel(s);
+    if s.page == Page::Notes && p != Page::Notes {
+        extra::flush_note(s);
+    }
     s.page = p;
     match p {
         Page::History => s.history = history::load(s.cfg.history_days),

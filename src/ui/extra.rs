@@ -155,7 +155,25 @@ pub fn devices_strip(s: &Ui) -> El {
 
 // ---------------------------------------------------------------- Notes
 
+/// Keeps what's in the editor: writes the open note if its title or body changed. Called before
+/// another note opens and when the page is left, so nothing typed is lost to a click.
+pub fn flush_note(s: &mut Ui) -> bool {
+    let (id, t, b) = (s.note_sel.clone(), s.note_title.text.clone(), s.note_body.text.clone());
+    let changed = s.notes.iter().find(|n| n.id == id).is_some_and(|n| n.title != t || n.body != b);
+    if changed {
+        s.notes = notes::update(&id, |n| {
+            n.title = t;
+            n.body = b;
+            n.at = history::now();
+        });
+    }
+    changed
+}
+
 pub fn select_note(s: &mut Ui, id: &str) {
+    if s.note_sel != id {
+        flush_note(s);
+    }
     s.note_sel = id.to_string();
     if let Some(n) = s.notes.iter().find(|n| n.id == id) {
         s.note_title.replace_text(n.title.clone());
@@ -164,13 +182,7 @@ pub fn select_note(s: &mut Ui, id: &str) {
 }
 
 fn save_note(s: &mut Ui, tx: &mut Tx) {
-    let (id, t, b) = (s.note_sel.clone(), s.note_title.text.clone(), s.note_body.text.clone());
-    if let Some(n) = s.notes.iter_mut().find(|n| n.id == id) {
-        n.title = t;
-        n.body = b;
-        n.at = history::now();
-    }
-    notes::save(&s.notes);
+    flush_note(s);
     s.toast("Note saved", true, tx);
 }
 
@@ -238,11 +250,12 @@ pub fn notes_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                                 move || providers::summarize(&cfg, &src),
                                 move |s, r| match r {
                                     Ok(sum) => {
-                                        if let Some(n) = s.notes.iter_mut().find(|n| n.id == id) {
-                                            n.body = format!("{sum}\n\n{}", n.body);
+                                        flush_note(s);
+                                        s.notes = notes::update(&id, |n| n.body = format!("{sum}\n\n{}", n.body));
+                                        if s.note_sel == id {
+                                            select_note(s, &id);
                                         }
-                                        notes::save(&s.notes);
-                                        select_note(s, &id);
+                                        s.say("Summary added at the top", true);
                                     }
                                     Err(e) => s.say(e, false),
                                 },
@@ -251,22 +264,36 @@ pub fn notes_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                         .child(el().grow(1.0))
                         .child(if n.id == "scratch" {
                             danger("note-clear", "Clear scratchpad", |s: &mut Ui, _| {
-                                if let Some(n) = s.notes.iter_mut().find(|n| n.id == "scratch") {
-                                    n.body.clear();
+                                flush_note(s);
+                                let old = s.notes.iter().find(|n| n.id == "scratch").map(|n| n.body.clone()).unwrap_or_default();
+                                if old.trim().is_empty() {
+                                    return;
                                 }
-                                notes::save(&s.notes);
+                                s.notes = notes::update("scratch", |n| n.body.clear());
                                 select_note(s, "scratch");
+                                s.toast_undo("Scratchpad cleared", move |s| {
+                                    let old = old.clone();
+                                    s.notes = notes::update("scratch", |n| n.body = if n.body.trim().is_empty() { old } else { format!("{old}\n\n{}", n.body) });
+                                    if s.note_sel == "scratch" {
+                                        s.note_sel.clear();
+                                        select_note(s, "scratch");
+                                    }
+                                });
                             })
                         } else {
                             danger("note-del", "Delete", |s: &mut Ui, _| {
+                                flush_note(s);
                                 let id = s.note_sel.clone();
                                 let Some(i) = s.notes.iter().position(|n| n.id == id) else { return };
-                                let gone = s.notes.remove(i);
-                                notes::save(&s.notes);
+                                let gone = s.notes[i].clone();
+                                s.notes = notes::remove(&id);
                                 s.note_sel.clear();
+                                select_note(s, "scratch");
                                 s.toast_undo(format!("“{}” deleted", gone.title), move |s| {
-                                    s.notes.insert(i.min(s.notes.len()), gone.clone());
-                                    notes::save(&s.notes);
+                                    let mut v = notes::load();
+                                    v.insert(i.min(v.len()), gone.clone());
+                                    notes::save(&v);
+                                    s.notes = v;
                                     select_note(s, &gone.id);
                                 });
                             })
