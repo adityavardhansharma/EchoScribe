@@ -668,7 +668,7 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .child(heard)
                 .child(row().gap(10.0).items_center().py(4.0).child(el().grow(1.0).h(1.0).fill(white(0.06))).child(el().size(9.0, 9.0).radius(2.0).rotate(std::f32::consts::FRAC_PI_4).fill(ember()).shadow(0.0, 10.0, ember())).child(el().grow(1.0).h(1.0).fill(white(0.06))))
                 .child(row().gap(8.0).items_center().child(led(Some(ok()))).child(label(&format!("It writes · {}", short(&s.cfg.cleanup.engine)))))
-                .child(row().items_end().gap(6.0).child(written).child(caret)),
+                .child(row().w_full().items_end().gap(6.0).child(written.grow(1.0).min_w(0.0)).child(caret)),
         )
         .child(fx_layer(super::fx::BOLT, [0.0, super::fx::MINT, 0.3, 0.0]).radius(26.0));
 
