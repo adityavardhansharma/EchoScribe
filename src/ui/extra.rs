@@ -617,7 +617,8 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
             let (day, time) = history::when(e.at);
             let at = e.at;
             let raw = e.raw.clone();
-            let first_word = e.raw.split_whitespace().next().unwrap_or("").to_string();
+            // The word it was least sure of is the one most likely to need teaching.
+            let first_word = e.unsure.first().cloned().unwrap_or_default();
             let meta = |k: &str, v: String| col().grow(1.0).min_w(200.0).gap(4.0).child(label(k)).child(text(v).font(TextStyle::new(13.5, 500.0)).color(ink()).wrap());
             let body: El = if s.hist_editing {
                 well().w_full().min_h(120.0).padding(16.0).child(text_input(&s.hist_edit, TextStyle::new(17.0, 400.0).lh(27.0)).key("hist-edit").w_full().color(ink()).on_edit(|s: &mut Ui| &mut s.hist_edit))
@@ -700,9 +701,10 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
                         .child(meta("Words fixed", if e.fixes.is_empty() { "none".into() } else { e.fixes.join(", ") }))
                         .child(meta("Unsure", if e.unsure.is_empty() { "none".into() } else { e.unsure.join(", ") })),
                 )
-                .child(button("h-word", "Add a word from this", move |s: &mut Ui, _| {
+                .child(button("h-word", "Teach it a word from this", move |s: &mut Ui, _| {
                     s.word.replace_text(first_word.clone());
-                    s.page = Page::Cleanup;
+                    s.word.focused = true;
+                    super::go(s, Page::Cleanup);
                 }))
         }
     };
