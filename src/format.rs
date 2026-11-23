@@ -234,12 +234,8 @@ fn punctuation(v: Vec<Tok>) -> Vec<Tok> {
             glue_next = after;
             // Keep what the transcriber put after the command word (it ends a sentence).
             let tail = &v[i + n - 1].tail;
-            if !tail.is_empty() && !tail.starts_with(',') {
-                if let Some(prev) = out.last_mut() {
-                    if !prev.tail.ends_with(['.', '?', '!']) && w != "\n" && w != "\n\n" {
-                        prev.tail.push_str(tail.trim_start_matches(','));
-                    }
-                }
+            if !tail.is_empty() && !tail.starts_with(',') && let Some(prev) = out.last_mut() && !prev.tail.ends_with(['.', '?', '!']) && w != "\n" && w != "\n\n" {
+                prev.tail.push_str(tail.trim_start_matches(','));
             }
             i += n;
             continue;
@@ -333,10 +329,8 @@ pub fn backtrack(s: &str) -> String {
         let repl: Vec<String> = new[..n_new].iter().map(|w| w.to_string()).collect();
         let ended = repl.last().is_some_and(|w| w.ends_with(['.', '!', '?', ',']));
         rebuilt.extend(repl);
-        if let Some(last) = rebuilt.last_mut() {
-            if !ended {
-                last.push_str(&punct);
-            }
+        if let Some(last) = rebuilt.last_mut() && !ended {
+            last.push_str(&punct);
         }
         rebuilt.extend(old[end + 1..].iter().map(|s| s.to_string()));
         rebuilt.extend(new[n_new..].iter().map(|s| s.to_string()));
@@ -463,16 +457,14 @@ fn digit_run(v: &[Tok], i: usize) -> Option<(String, usize)> {
     let mut n = 0;
     while i + n < v.len() {
         let w = low(&v[i + n]);
-        if (w == "double" || w == "triple") && i + n + 1 < v.len() {
-            if let Some(d) = digit(&low(&v[i + n + 1])) {
-                s.extend(std::iter::repeat_n(d, if w == "double" { 2 } else { 3 }));
-                let stop = !v[i + n + 1].tail.is_empty();
-                n += 2;
-                if stop {
-                    break;
-                }
-                continue;
+        if (w == "double" || w == "triple") && i + n + 1 < v.len() && let Some(d) = digit(&low(&v[i + n + 1])) {
+            s.extend(std::iter::repeat_n(d, if w == "double" { 2 } else { 3 }));
+            let stop = !v[i + n + 1].tail.is_empty();
+            n += 2;
+            if stop {
+                break;
             }
+            continue;
         }
         match digit(&w) {
             Some(d) => s.push(d),
