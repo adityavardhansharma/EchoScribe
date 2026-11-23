@@ -286,7 +286,7 @@ impl Ui {
             node: "asr",
             word: TextEdit::new(""),
             alias: TextEdit::new(""),
-            custom: TextEdit::new(""),
+            custom: TextEdit::new(&cfg.cleanup.custom),
             hist_sel: 0,
             search: TextEdit::new(""),
             legacy,

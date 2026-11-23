@@ -577,22 +577,30 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
             s.commit();
         }));
     }
+    let custom_dirty = s.custom.text.trim() != s.cfg.cleanup.custom;
+    let save_custom = |s: &mut Ui, tx: &mut Tx| {
+        s.cfg.cleanup.custom = s.custom.text.trim().to_string();
+        s.commit();
+        s.toast(if s.cfg.cleanup.custom.is_empty() { "Cleanup instructions cleared" } else { "Cleanup instructions saved" }, true, tx);
+    };
     style = style.child(
-        col().w_full().px(4.0).pt(8.0).gap(8.0).child(text("Extra instructions for the cleanup model").font(body()).color(ink())).child(
-            well().w_full().min_h(64.0).padding(12.0).child(
-                text_input(&s.custom, TextStyle::new(13.0, 400.0))
-                    .key("custom")
-                    .w_full()
-                    .color(ink())
-                    .placeholder(if s.cfg.cleanup.custom.is_empty() { "e.g. Always write “OK” as “okay”.".to_string() } else { s.cfg.cleanup.custom.clone() }, faint())
-                    .on_edit(|s: &mut Ui| &mut s.custom)
-                    .on_submit(|s: &mut Ui, tx| {
-                        s.cfg.cleanup.custom = s.custom.text.trim().to_string();
-                        s.commit();
-                        s.toast("Cleanup instructions saved", true, tx);
-                    }),
+        col()
+            .w_full()
+            .px(4.0)
+            .pt(8.0)
+            .gap(8.0)
+            .child(row().justify_between().items_center().child(text("Extra instructions for the cleanup model").font(body()).color(ink())).child(if custom_dirty { button_primary("custom-save", "Save", save_custom) } else { el() }))
+            .child(
+                well().w_full().min_h(64.0).padding(12.0).child(
+                    text_input(&s.custom, TextStyle::new(13.0, 400.0))
+                        .key("custom")
+                        .w_full()
+                        .color(ink())
+                        .placeholder("e.g. Always write “OK” as “okay”.", faint())
+                        .on_edit(|s: &mut Ui| &mut s.custom)
+                        .on_submit(save_custom),
+                ),
             ),
-        ),
     );
 
     // The stage: one messy sentence, and what your rules do to it. Flip a rule below and watch
