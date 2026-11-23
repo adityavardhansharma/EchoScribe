@@ -59,7 +59,7 @@ fn network(s: &Ui, _cx: &Cx<Ui>) -> El {
             None => by_host.push((c.host.clone(), 1)),
         }
     }
-    by_host.sort_by(|a, b| b.1.cmp(&a.1));
+    by_host.sort_by_key(|h| std::cmp::Reverse(h.1));
     let failed = recent.iter().filter(|c| !c.ok).count();
     let with_ctx = recent.iter().filter(|c| !c.context.is_empty()).count();
     let readout = |k: &str, v: String| col().gap(4.0).child(label(k)).child(text(v).font(display(28.0)).color(ink()));
