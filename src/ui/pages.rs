@@ -859,7 +859,7 @@ pub fn hotkeys(s: &Ui, _cx: &Cx<Ui>) -> El {
         bot_row = bot_row.child(cap);
     }
     let board = panel(s, "board").w_full().padding(28.0).child(top_row).child(bot_row).child(
-        row().mt(16.0).justify_between().child(text(if s.listening() { format!("Listening… {talk} again to send") } else { format!("Bound keys glow from underneath. {talk} is hold-to-talk; click any shortcut below to change it.") }).font(mono(11.5)).color(ink3())).child(text("Letters for chords sit on the main block").font(mono(11.5)).color(ink3())),
+        row().mt(16.0).child(text(if s.listening() { format!("Listening… let go of {talk} to send") } else { format!("Keys EchoScribe uses glow from underneath. Press {talk} on the board to try it; change any shortcut below.") }).font(mono(11.5)).color(ink3())),
     );
 
     let mut list = col().key("actions").w_full().gap(8.0);
