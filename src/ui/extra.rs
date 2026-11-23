@@ -1156,9 +1156,14 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .child(text("Words, personalities and snippets are shared through a folder you already sync (rclone, Syncthing, EchoFiles), so EchoFlow on your phone uses the same vocabulary.").font(small()).color(ink3()).wrap())
                 .child(row().gap(10.0).items_end().child(field("Sync folder", line_input(&s.sync_edit, "sync-dir", "~/Sync/echoscribe", true, |s| &mut s.sync_edit))).child(button("sync-now", "Sync now", |s: &mut Ui, tx| {
                     s.cfg.sync_dir = s.sync_edit.text.trim().to_string();
+                    if s.cfg.sync_dir.is_empty() {
+                        s.commit();
+                        s.toast("Sync is off · give it a folder you already sync to turn it on", true, tx);
+                        return;
+                    }
                     let added = crate::sync::pull(&mut s.cfg);
                     s.commit();
-                    s.toast(format!("Synced · {added} new from other devices"), true, tx);
+                    s.toast(if added == 0 { "Synced · already up to date".to_string() } else { format!("Synced · {} from other devices", count(added, "new item", "new items")) }, true, tx);
                 }))),
         ],
     );
