@@ -67,9 +67,9 @@ pub fn view(s: &Landing, _cx: &mut Cx<Landing>) -> El {
                 .child(led(Some(warm())))
                 .child(text("Nowhere to type").font(TextStyle::new(15.0, 600.0)).color(ink()))
                 .child(el().grow(1.0))
-                .child(text(format!("{words} words")).font(mono(11.0)).color(faint())),
+                .child(text(count(words, "word", "words")).font(mono(11.0)).color(faint())),
         )
-        .child(text("No text field had focus, so nothing was typed. Click where it should go, then Insert.").font(small()).color(ink3()).wrap())
+        .child(text("No text field had focus, so nothing was typed. Click where it should go, then Insert. It's in History either way.").font(small()).color(ink3()).wrap())
         .child(
             well()
                 .w_full()
