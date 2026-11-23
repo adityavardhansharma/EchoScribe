@@ -148,26 +148,40 @@ pub fn clear() {
 }
 
 /// "21:42", "Yesterday", "3 Nov".
+/// The offset from UTC the system reports through `date +%z`, read once.
+fn utc_offset() -> i64 {
+    static OFF: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| {
+        std::process::Command::new("date")
+            .arg("+%z")
+            .output()
+            .ok()
+            .and_then(|o| {
+                let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                let sign = if s.starts_with('-') { -1 } else { 1 };
+                let d = s.trim_start_matches(['+', '-']);
+                let h: i64 = d.get(0..2)?.parse().ok()?;
+                let m: i64 = d.get(2..4)?.parse().ok()?;
+                Some(sign * (h * 3600 + m * 60))
+            })
+            .unwrap_or(0)
+    })
+}
+
+/// The local calendar day a timestamp falls on, as days since the epoch: cheap enough to ask
+/// of every entry on every frame, unlike `when`.
+pub fn day(at: u64) -> i64 {
+    (at as i64 + utc_offset()).div_euclid(86_400)
+}
+
+/// Calendar days between a timestamp and now: 0 today, 1 yesterday.
+pub fn days_ago(at: u64) -> i64 {
+    day(now()) - day(at)
+}
+
 pub fn when(at: u64) -> (String, String) {
     let local = |t: u64| -> (i64, u32, u32, u32) {
-        // Offset from the TZ the system reports through `date +%z`, cached.
-        static OFF: std::sync::OnceLock<i64> = std::sync::OnceLock::new();
-        let off = *OFF.get_or_init(|| {
-            std::process::Command::new("date")
-                .arg("+%z")
-                .output()
-                .ok()
-                .and_then(|o| {
-                    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    let sign = if s.starts_with('-') { -1 } else { 1 };
-                    let d = s.trim_start_matches(['+', '-']);
-                    let h: i64 = d.get(0..2)?.parse().ok()?;
-                    let m: i64 = d.get(2..4)?.parse().ok()?;
-                    Some(sign * (h * 3600 + m * 60))
-                })
-                .unwrap_or(0)
-        });
-        let t = t as i64 + off;
+        let t = t as i64 + utc_offset();
         let days = t.div_euclid(86_400);
         let secs = t.rem_euclid(86_400) as u32;
         // Civil date from days since epoch (Howard Hinnant).
@@ -191,4 +205,21 @@ pub fn when(at: u64) -> (String, String) {
         _ => format!("{d} {}", MONTHS[(m as usize).saturating_sub(1).min(11)]),
     };
     (label, time)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_ago_follows_the_calendar_and_agrees_with_when() {
+        let n = now();
+        assert_eq!(days_ago(n), 0);
+        assert_eq!(when(n).0, "Today");
+        // The start of today, local time, and the last second of yesterday.
+        let start = (day(n) * 86_400 - utc_offset()) as u64;
+        assert_eq!(days_ago(start), 0);
+        assert_eq!(days_ago(start - 1), 1);
+        assert_eq!(when(start - 1).0, "Yesterday");
+    }
 }

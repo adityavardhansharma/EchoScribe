@@ -499,11 +499,10 @@ struct Stats {
 }
 
 fn stats(entries: &[history::Entry]) -> Stats {
-    let now = history::now();
     let mut days = [0usize; 7];
     let (mut words, mut secs) = (0usize, 0f32);
     for e in entries {
-        let ago = (now.saturating_sub(e.at) / 86_400) as usize;
+        let ago = history::days_ago(e.at).max(0) as usize;
         let w = e.text.split_whitespace().count();
         if ago < 7 {
             days[6 - ago] += w;

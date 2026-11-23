@@ -79,7 +79,8 @@ pub fn home(s: &Ui, cx: &Cx<Ui>) -> El {
     let hero = super::brand::hero(s, headline, sub);
 
     // Today, said the way you'd say it: a sentence, with the numbers as the loud words.
-    let today: Vec<&history::Entry> = s.history.iter().filter(|e| history::when(e.at).0 == "Today").collect();
+    // History is newest first, so today's entries are a prefix.
+    let today: Vec<&history::Entry> = s.history.iter().take_while(|e| history::days_ago(e.at) <= 0).collect();
     let words: usize = today.iter().map(|e| e.text.split_whitespace().count()).sum();
     let avg = if s.history.is_empty() { 0.0 } else { s.history.iter().take(20).map(|e| e.latency_ms as f32).sum::<f32>() / s.history.len().min(20) as f32 / 1000.0 };
     let saved = (words as f32 / 40.0 - today.iter().map(|e| e.seconds).sum::<f32>() / 60.0).max(0.0);
