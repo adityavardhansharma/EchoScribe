@@ -16,7 +16,7 @@ mod style;
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
 
-use rune::{AppHandle, Cx, El, Live, PointerPress, Spring, TextEdit, Tx, col, el, row, text};
+use rune::{AppHandle, Cx, El, Live, Spring, TextEdit, Tx, col, el, row, text};
 
 use crate::config::{self, Config, Legacy};
 use crate::engine::{Cmd, Phase};
@@ -566,10 +566,13 @@ pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-fn on_move(s: &mut Ui, p: PointerPress) {
-    s.light = [p.x, p.y];
-    s.light_live.set([p.x - 450.0 - RAIL - 20.0, p.y - 450.0 - 10.0]);
+/// The pointer only moves the pool of light (a `Live` value) and wakes the resting metal, which
+/// the compositor reads each frame; nothing in the view depends on it, so the view isn't rebuilt.
+fn on_move(s: &mut Ui, p: rune::PointerEvent, tx: &mut Tx) {
+    s.light = [p.window_x, p.window_y];
+    s.light_live.set([p.window_x - 450.0 - RAIL - 20.0, p.window_y - 450.0 - 10.0]);
     s.last_move = std::time::Instant::now();
+    tx.live_only();
 }
 
 /// Kept for pages that still ask where the light is.
@@ -869,7 +872,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .padding(10.0)
         .gap(10.0)
         .clip_rounded(0.0)
-        .on_pointer_move(on_move)
+        .on_pointer_move_local(on_move)
         .on_drop_files(on_drop)
         .child(rail(s))
         .child(main);
