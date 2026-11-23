@@ -205,7 +205,7 @@ pub fn notes_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
         list = list.child(card);
     }
     let editor = match s.notes.iter().find(|n| n.id == s.note_sel) {
-        None => stage_card("note-editor", amber(), super::fx::CREAM).grow(1.0).min_w(420.0).padding(28.0).child(text("Pick a note. Dictate into the scratchpad with Super Ctrl N, or drop an audio file anywhere on this window.").font(body()).color(ink3()).wrap()),
+        None => stage_card("note-editor", amber(), super::fx::CREAM).grow(1.0).min_w(420.0).padding(28.0).child(text(format!("Pick a note. Dictate into the scratchpad with {}, or drop an audio file anywhere on this window.", crate::hypr::pretty(&s.cfg, "note"))).font(body()).color(ink3()).wrap()),
         Some(n) => {
             let body_md = n.body.clone();
             let full = notes::to_markdown(n);
@@ -285,11 +285,9 @@ pub fn notes_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
             row()
                 .gap(8.0)
                 .items_center()
-                .child(keycap("Super", false, false))
-                .child(keycap("Ctrl", false, false))
-                .child(keycap("N", false, true))
+                .child(chord(&s.cfg, "note", false))
                 .child(text("note").font(small()).color(ink3()).mr(14.0))
-                .child(keycap("L", false, true))
+                .child(chord(&s.cfg, "long", false))
                 .child(text("long-form").font(small()).color(ink3())),
         );
     col().gap(36.0).child(head).child(row().gap(24.0).items_start().flex_wrap().child(list).child(editor))
@@ -560,7 +558,7 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
         list = list.child(row().key(format!("h-{}", e.at)).role("button").label(e.text.clone()).gap(22.0).on_press(move |s: &mut Ui| select_entry(s, idx)).child(node).child(card));
     }
     if items.is_empty() {
-        list = list.child(text(if s.history.is_empty() { "Nothing yet. Hold Right Ctrl anywhere and speak." } else { "Nothing matches." }).font(body()).color(ink3()).pl(32.0).pt(20.0));
+        list = list.child(text(if s.history.is_empty() { format!("Nothing yet. Hold {} anywhere and speak.", crate::hypr::pretty(&s.cfg, "dictate")) } else { "Nothing matches.".to_string() }).font(body()).color(ink3()).pl(32.0).pt(20.0));
     }
 
     let detail = match s.history.get(s.hist_sel) {
@@ -805,7 +803,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-privacy",
         "Privacy",
         vec![
-            toggle("s-incog", "Incognito", "Nothing is kept or learned, no hooks run (Super Ctrl I)", c2.incognito, |c| c.incognito ^= true),
+            toggle("s-incog", "Incognito", &format!("Nothing is kept or learned, no hooks run · {}", crate::hypr::pretty(&s.cfg, "incognito")), c2.incognito, |c| c.incognito ^= true),
             toggle("s-redact", "Mask secrets", "Card numbers, codes and keys are masked before any model sees the text, then restored", c2.redact, |c| c.redact ^= true),
             toggle("s-enc", "Encrypt history", "With a key kept in your keyring", c2.encrypt_history, |c| c.encrypt_history ^= true),
             setting("s-keep", "Keep history for", "Text only, on this machine", seg("keep", &["Off", "7 days", "30 days", "Forever"], days, |s: &mut Ui, v: &str| {
@@ -872,7 +870,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             None => "Phone (EchoConnect)".into(),
         },
         match (&phone_now, crate::phone::bridged()) {
-            (Some(p), _) => format!("over {} through EchoFiles · Right Ctrl starts its mic", if p.lan { "Wi-Fi" } else { "Bluetooth" }),
+            (Some(p), _) => format!("over {} through EchoFiles · {} starts its mic", if p.lan { "Wi-Fi" } else { "Bluetooth" }, crate::hypr::pretty(&s.cfg, "dictate")),
             (None, true) => "EchoFiles is linked; open EchoConnect on the phone".into(),
             (None, false) => "needs EchoFiles running and EchoConnect paired".into(),
         },
@@ -920,7 +918,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             setting(
                 "s-code",
                 "Code mode",
-                "“camel case user id” → userId, “snake case”, “double equals”, “fat arrow”; your repo, branch and file names as spelling hints · Super Ctrl C",
+                &format!("“camel case user id” → userId, “snake case”, “double equals”, “fat arrow”; your repo, branch and file names as spelling hints · {}", crate::hypr::pretty(&s.cfg, "code")),
                 seg("code-mode", &["Editors and terminals", "Everywhere", "Off"], code_label, |s: &mut Ui, v: &str| {
                     s.cfg.code_mode = match v {
                         "Everywhere" => "on",
@@ -931,7 +929,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                     s.commit();
                 }),
             ),
-            toggle("s-hinglish", "Hinglish", "Everything comes out as Latin-script Hinglish, heard by your Indic model, whatever the app's personality · Super Ctrl H", c2.hinglish, |c| c.hinglish ^= true),
+            toggle("s-hinglish", "Hinglish", &format!("Everything comes out as Latin-script Hinglish, heard by your Indic model, whatever the app's personality · {}", crate::hypr::pretty(&s.cfg, "hinglish")), c2.hinglish, |c| c.hinglish ^= true),
         ],
     );
     let m = &s.usage;
@@ -1041,7 +1039,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .px(4.0)
                 .py(6.0)
                 .gap(12.0)
-                .child(text("Your phone as a microphone and a remote, over the link EchoFiles already keeps with EchoConnect: paired, encrypted, Wi-Fi or Bluetooth. Start a dictation from the phone, or pick Phone above and Right Ctrl uses its mic.").font(small()).color(ink3()).wrap())
+                .child(text(format!("Your phone as a microphone and a remote, over the link EchoFiles already keeps with EchoConnect: paired, encrypted, Wi-Fi or Bluetooth. Start a dictation from the phone, or pick Phone above and {} uses its mic.", crate::hypr::pretty(&s.cfg, "dictate"))).font(small()).color(ink3()).wrap())
                 .child(row().gap(10.0).items_center().child(led(Some(if crate::phone::bridged() { ok() } else { c("#3A3A40") }))).child(text(if crate::phone::bridged() { "EchoFiles is linked" } else { "Waiting for EchoFiles (it connects on its own when it runs)" }).font(small()).color(ink2())))
                 .child(if phones.is_empty() { text("No paired phones yet. Pair EchoConnect from EchoFiles → Phone.").font(small()).color(ink3()) } else { phone_list }),
             toggle("s-bridge", "Allow phones to dictate here", "Off ignores EchoConnect's dictation requests", c2.phone_bridge, |c| c.phone_bridge ^= true),
@@ -1102,7 +1100,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 s.toast("Hook saved · text on stdin, details in ECHOSCRIBE_* variables", true, tx);
             })))
             .child(rule())
-            .child(text("Macros: say “run <phrase>” to run a command. Ones that ask wait for a Right Ctrl press.").font(small()).color(ink3()).wrap())
+            .child(text(format!("Macros: say “run <phrase>” to run a command. Ones that ask wait for a {} press.", crate::hypr::pretty(&s.cfg, "dictate"))).font(small()).color(ink3()).wrap())
             .child(macros)
             .child(row().gap(10.0).items_end().flex_wrap().child(field("Phrase", line_input(&s.m_phrase, "m-phrase", "deploy staging", false, |s| &mut s.m_phrase))).child(field("Command", line_input(&s.m_cmd, "m-cmd", "~/bin/deploy staging", true, |s| &mut s.m_cmd))).child(button_primary("m-add", "Add", |s: &mut Ui, _| {
                 let (p, cmd) = (s.m_phrase.text.trim().to_lowercase(), s.m_cmd.text.trim().to_string());
@@ -1123,7 +1121,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "g-about",
         "Read aloud and about",
         vec![
-            setting("s-tts", "Read-aloud voice", "Sarvam bulbul · Super Ctrl S reads the selection", seg("tts", &voice_opts, &c2.tts_voice, |s: &mut Ui, v: &str| {
+            setting("s-tts", "Read-aloud voice", &format!("Sarvam bulbul · {} reads the selection", crate::hypr::pretty(&s.cfg, "speak")), seg("tts", &voice_opts, &c2.tts_voice, |s: &mut Ui, v: &str| {
                 s.cfg.tts_voice = v.to_string();
                 s.commit();
             })),
