@@ -58,6 +58,7 @@ pub fn cancel(s: &mut Ui) {
 fn assign(s: &mut Ui, id: &'static str, keys: String, tx: &mut Tx) {
     let Some(a) = hypr::act(id) else { return };
     let replaced = if keys.is_empty() { None } else { hypr::taken_by(&s.cfg, &keys) };
+    let before = s.cfg.hotkeys.get(id).cloned();
     if keys == a.default {
         s.cfg.hotkeys.remove(id);
     } else {
@@ -67,14 +68,24 @@ fn assign(s: &mut Ui, id: &'static str, keys: String, tx: &mut Tx) {
     s.commit();
     let written = hypr::install(&s.cfg);
     s.hotkeys_ok = hypr::installed();
+    s.push_overlay_prefs();
     let shown = hypr::caps(&keys).join(" ");
+    let undo = move |s: &mut Ui| {
+        match &before {
+            Some(k) => s.cfg.hotkeys.insert(id.to_string(), k.clone()),
+            None => s.cfg.hotkeys.remove(id),
+        };
+        s.commit();
+        let _ = hypr::install(&s.cfg);
+        s.push_overlay_prefs();
+    };
     match (written, hypr::errors()) {
         (Err(e), _) => s.toast(format!("Couldn't write the shortcut: {e}"), false, tx),
         (_, Some(e)) => s.toast(format!("Hyprland didn't accept it: {e}"), false, tx),
-        _ if keys.is_empty() => s.toast(format!("{} has no shortcut now", a.title), true, tx),
+        _ if keys.is_empty() => s.toast_undo(format!("{} has no shortcut now", a.title), undo),
         _ => match replaced {
-            Some(what) => s.toast(format!("{} is now {shown} · it was “{what}”", a.title), true, tx),
-            None => s.toast(format!("{} is now {shown}", a.title), true, tx),
+            Some(what) => s.toast_undo(format!("{} is now {shown} · it was “{what}”", a.title), undo),
+            None => s.toast_undo(format!("{} is now {shown}", a.title), undo),
         },
     }
 }
