@@ -298,3 +298,18 @@ pub fn view(s: &OverlayState, cx: &mut Cx<OverlayState>) -> El {
 pub fn mood(s: &OverlayState) -> fx::Mood {
     fx::Mood { landed: fx::since(s.landed_at), calm: false, stir: !matches!(s.phase, Phase::Idle) }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::keys_of;
+    use crate::config::Config;
+
+    #[test]
+    fn the_capsule_names_the_keys_you_set() {
+        let mut cfg = Config::default();
+        assert_eq!(keys_of(&cfg), ["Right Ctrl".to_string(), "Super Ctrl .".into(), "Super Ctrl R".into()]);
+        cfg.hotkeys.insert("dictate".into(), "SUPER + D".into());
+        cfg.hotkeys.insert("retry".into(), String::new());
+        assert_eq!(keys_of(&cfg), ["Super D".to_string(), "Super Ctrl .".into(), "no key".into()]);
+    }
+}
