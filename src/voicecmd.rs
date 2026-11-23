@@ -46,18 +46,14 @@ pub fn parse(utterance: &str) -> Option<VoiceCmd> {
         return Some(VoiceCmd::Key(k));
     }
     for p in ["make that ", "make it ", "change that to ", "turn that into ", "command "] {
-        if let Some(rest) = n.strip_prefix(p) {
-            if !rest.is_empty() {
-                let verb = if p.starts_with("make") { format!("make it {rest}") } else { rest.to_string() };
-                return Some(VoiceCmd::EditLast(verb));
-            }
+        if let Some(rest) = n.strip_prefix(p) && !rest.is_empty() {
+            let verb = if p.starts_with("make") { format!("make it {rest}") } else { rest.to_string() };
+            return Some(VoiceCmd::EditLast(verb));
         }
     }
     for p in ["run ", "macro "] {
-        if let Some(rest) = n.strip_prefix(p) {
-            if !rest.is_empty() {
-                return Some(VoiceCmd::Macro(rest.to_string()));
-            }
+        if let Some(rest) = n.strip_prefix(p) && !rest.is_empty() {
+            return Some(VoiceCmd::Macro(rest.to_string()));
         }
     }
     None
