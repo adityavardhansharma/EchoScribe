@@ -16,9 +16,9 @@ pub const TABS: [&str; 4] = ["Apps", "Personalities", "Actions", "Snippets"];
 const GROUPS: [&str; 7] = ["Chat", "Email", "Code", "Terminal", "Notes", "Docs", "Other"];
 const SAMPLE: &str = "um so I think we should uh move the review to thursday, no wait friday, does that work for you";
 
-fn panel(s: &Ui, cx: &Cx<Ui>, key: &str, light: [f32; 2]) -> El {
+fn panel(s: &Ui, key: &str) -> El {
     let _ = s;
-    glass(key, cx.window_layout(key), light, 0.0)
+    glass(key, 0.0)
 }
 
 fn slug(name: &str) -> String {
@@ -74,7 +74,7 @@ fn multi(edit: &rune::TextEdit, key: &str, ph: &str, access: fn(&mut Ui) -> &mut
     text_input(edit, TextStyle::new(13.5, 400.0).lh(21.0)).key(key.to_string()).w_full().color(ink()).placeholder(ph, faint()).on_edit(access)
 }
 
-pub fn page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn page(s: &Ui, cx: &Cx<Ui>) -> El {
     let pinned = s.cfg.persona_mode != "auto";
     let now = if pinned { format!("Pinned everywhere: {}", s.cfg.persona(&s.cfg.persona_mode).name) } else { "Each app uses its own personality".to_string() };
     let head = row()
@@ -90,10 +90,10 @@ pub fn page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             }
         })));
     let body = match s.style_tab {
-        "Personalities" => personalities(s, cx, light),
-        "Actions" => actions(s, cx, light),
-        "Snippets" => snippets(s, cx, light),
-        _ => apps(s, cx, light),
+        "Personalities" => personalities(s, cx),
+        "Actions" => actions(s, cx),
+        "Snippets" => snippets(s, cx),
+        _ => apps(s, cx),
     };
     col().gap(36.0).child(head).child(body)
 }
@@ -207,7 +207,7 @@ pub fn sample(p: &Personality) -> String {
     t
 }
 
-fn apps(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
+fn apps(s: &Ui, _cx: &Cx<Ui>) -> El {
     let app = &s.last_app;
     let matched_rule = s.cfg.rule_for(&app.class, &app.title);
     let persona = s.cfg.persona_for(&matched_rule);
@@ -408,14 +408,14 @@ fn traits(p: &Personality) -> String {
     t.join(" · ")
 }
 
-fn personalities(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn personalities(s: &Ui, _cx: &Cx<Ui>) -> El {
     let mut deck = row().key("deck").gap(16.0).flex_wrap().pt(10.0);
     for p in &s.cfg.personalities {
         let editing = s.sel_persona == p.id;
         let everywhere = s.cfg.persona_mode == p.id;
         let used_by = s.cfg.rules.iter().filter(|r| r.personality == p.id).count() + usize::from(s.cfg.default_persona == p.id);
         let key = format!("pc-{}", p.id);
-        let base = if editing { panel(s, cx, &key, light).border(1.0, warm().alpha(0.3)).offset(0.0, -8.0) } else { sunk().key(key.clone()).radius(20.0) };
+        let base = if editing { panel(s, &key).border(1.0, warm().alpha(0.3)).offset(0.0, -8.0) } else { sunk().key(key.clone()).radius(20.0) };
         let sample = p.examples.first().map(|e| e.1.clone()).unwrap_or_else(|| p.prompt.clone());
         let id = p.id.clone();
         deck = deck.child(
@@ -467,7 +467,7 @@ fn personalities(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     )).child(text(format!("{} cycles through them from anywhere.", crate::hypr::pretty(&s.cfg, "persona"))).font(small()).color(ink3()));
 
     let editor = match s.cfg.personalities.iter().find(|p| p.id == s.sel_persona) {
-        None => panel(s, cx, "p-editor", light).w_full().padding(28.0).child(text("Pick a personality to tune it, or make a new one.").font(body()).color(ink3())),
+        None => panel(s, "p-editor").w_full().padding(28.0).child(text("Pick a personality to tune it, or make a new one.").font(body()).color(ink3())),
         Some(p) => {
             let f = p.formality;
             let left = col()
@@ -545,7 +545,7 @@ fn personalities(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(sunk().w_full().padding(16.0).gap(10.0).child(label("Sounds like")).child(try_box));
             let count = s.cfg.personalities.len();
             let pid = p.id.clone();
-            panel(s, cx, "p-editor", light)
+            panel(s, "p-editor")
                 .w_full()
                 .padding(28.0)
                 .gap(24.0)
@@ -644,7 +644,7 @@ const ASSISTANTS: [(&str, &str); 4] = [
     ("openrouter/google/gemini-2.5-flash", "Gemini Flash"),
 ];
 
-fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn actions(s: &Ui, _cx: &Cx<Ui>) -> El {
     let edit = crate::hypr::pretty(&s.cfg, "command");
     let step = |n: &str, t: &str, d: &str| col().gap(6.0).grow(1.0).min_w(150.0).child(text(n.to_string()).font(mono(11.0)).color(warm())).child(text(t.to_string()).font(TextStyle::new(15.0, 500.0)).color(ink())).child(text(d.to_string()).font(small()).color(ink3()).wrap());
     let mut assist = row().gap(8.0).flex_wrap();
@@ -655,7 +655,7 @@ fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             s.commit();
         }).opacity(if has { 1.0 } else { 0.45 }));
     }
-    let hero = panel(s, cx, "cmd-hero", light)
+    let hero = panel(s, "cmd-hero")
         .w_full()
         .padding(28.0)
         .gap(26.0)
@@ -679,7 +679,7 @@ fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     for a in &s.cfg.actions {
         let on = s.sel_action == a.id;
         let key = format!("at-{}", a.id);
-        let base = if on { panel(s, cx, &key, light).border(1.0, warm().alpha(0.3)) } else { sunk().key(key.clone()).radius(18.0).hover(white(0.02)) };
+        let base = if on { panel(s, &key).border(1.0, warm().alpha(0.3)) } else { sunk().key(key.clone()).radius(18.0).hover(white(0.02)) };
         let id = a.id.clone();
         tiles = tiles.child(
             base.w(256.0)
@@ -729,7 +729,7 @@ fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 "Copy" => "The result goes to the clipboard; nothing in the app changes.",
                 _ => "The result replaces the selection.",
             };
-            panel(s, cx, "a-editor", light)
+            panel(s, "a-editor")
                 .w_full()
                 .padding(28.0)
                 .gap(22.0)
@@ -809,8 +809,8 @@ fn add_snippet(s: &mut Ui, tx: &mut Tx) {
     s.toast(format!("Say “{t}” to insert it"), true, tx);
 }
 
-fn snippets(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
-    let mut list = panel(s, cx, "snips", light).grow(1.3).min_w(440.0).py(8.0).child(row().px(22.0).py(12.0).justify_between().child(label(&format!("Snippets · {}", s.cfg.snippets.len()))).child(text("say it alone, or “insert …”").font(small()).color(faint())));
+fn snippets(s: &Ui, cx: &Cx<Ui>) -> El {
+    let mut list = panel(s, "snips").grow(1.3).min_w(440.0).py(8.0).child(row().px(22.0).py(12.0).justify_between().child(label(&format!("Snippets · {}", s.cfg.snippets.len()))).child(text("say it alone, or “insert …”").font(small()).color(faint())));
     for sn in &s.cfg.snippets {
         let t = sn.trigger.clone();
         list = list.child(rule()).child(
@@ -836,7 +836,7 @@ fn snippets(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     if s.cfg.snippets.is_empty() {
         list = list.child(rule()).child(text("No snippets yet.").font(body()).color(ink3()).px(22.0).py(16.0));
     }
-    let add = panel(s, cx, "snip-add", light)
+    let add = panel(s, "snip-add")
         .grow(1.0)
         .min_w(360.0)
         .padding(24.0)
@@ -846,7 +846,7 @@ fn snippets(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .child(area("Text", multi(&s.n_text, "n-text", "Flat 12, Green Park…", |s| &mut s.n_text), 120.0))
         .child(text("Inserted exactly as written: no cleanup, no personality. Line breaks follow the app's rule.").font(small()).color(ink3()).wrap())
         .child(row().justify_end().child(button_primary("n-add", "Add snippet", add_snippet)));
-    col().w_full().child(cue("Snippets", list)).child(cue("New snippet", add)).child(templates(s, cx, light))
+    col().w_full().child(cue("Snippets", list)).child(cue("New snippet", add)).child(templates(s, cx))
 }
 
 fn add_template(s: &mut Ui, tx: &mut Tx) {
@@ -864,7 +864,7 @@ fn add_template(s: &mut Ui, tx: &mut Tx) {
 }
 
 /// Templates: speak loosely, get a structured result (standup, email, PR description…).
-fn templates(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn templates(s: &Ui, _cx: &Cx<Ui>) -> El {
     let mut tiles = row().gap(16.0).flex_wrap();
     for t in &s.cfg.templates {
         let id = t.id.clone();
@@ -892,7 +892,7 @@ fn templates(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(row().justify_between().items_center().child(text(format!("echoscribe template {}", t.id)).font(mono(10.5)).color(faint()).max_lines(1)).child(button(&format!("tp-go-{}", t.id), "Speak", move |s: &mut Ui, _| s.send(Cmd::Template(run.clone()))))),
         );
     }
-    let add = panel(s, cx, "tpl-add", light)
+    let add = panel(s, "tpl-add")
         .w_full()
         .padding(24.0)
         .gap(16.0)

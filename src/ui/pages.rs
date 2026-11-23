@@ -31,9 +31,9 @@ pub fn title(kicker: &str, headline: &str, sub: &str) -> El {
         .child(text(sub).font(TextStyle::new(14.5, 400.0).lh(22.0)).color(ink2()).max_w(600.0).wrap())
 }
 
-fn panel(s: &Ui, cx: &Cx<Ui>, key: &str, light: [f32; 2]) -> El {
+fn panel(s: &Ui, key: &str) -> El {
     let warmth = if s.listening() && s.page == Page::Home { 1.0 } else { 0.0 };
-    glass(key, cx.window_layout(key), light, warmth)
+    glass(key, warmth)
 }
 
 fn transcribers() -> Vec<(&'static str, &'static str, &'static str, &'static str, &'static str)> {
@@ -63,7 +63,7 @@ fn short(model: &str) -> &str {
 
 // ---------------------------------------------------------------- Home
 
-pub fn home(s: &Ui, cx: &Cx<Ui>, _light: [f32; 2]) -> El {
+pub fn home(s: &Ui, cx: &Cx<Ui>) -> El {
     let talk = hypr::pretty(&s.cfg, "dictate");
     let edit = hypr::pretty(&s.cfg, "command");
     let (headline, sub) = match &s.phase {
@@ -222,7 +222,7 @@ pub fn home(s: &Ui, cx: &Cx<Ui>, _light: [f32; 2]) -> El {
 
 // ---------------------------------------------------------------- Providers
 
-fn provider_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2], p: &'static str) -> El {
+fn provider_card(s: &Ui, _cx: &Cx<Ui>, p: &'static str) -> El {
     let f = &s.keys[p];
     let caps = match p {
         "deepgram" => "nova-3 · keyterms · smart format",
@@ -251,7 +251,7 @@ fn provider_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2], p: &'static str) -> El {
     };
     let key = format!("card-{p}");
     let mut card = if present {
-        panel(s, cx, &key, light)
+        panel(s, &key)
     } else {
         sunk().key(key.clone()).radius(22.0)
     };
@@ -332,19 +332,19 @@ fn save_key(s: &mut Ui, p: &'static str, tx: &mut Tx) {
     }
 }
 
-pub fn providers(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn providers(s: &Ui, cx: &Cx<Ui>) -> El {
     let mut cards = row().key("cards").gap(16.0).flex_wrap().items_start();
     for (i, p) in secrets::PROVIDERS.iter().enumerate() {
-        let c = provider_card(s, cx, light, p);
+        let c = provider_card(s, cx, p);
         let _ = i;
         cards = cards.child(c);
     }
-    let mut vault = panel(s, cx, "vault", light).w_full().padding(22.0).gap(14.0);
+    let mut vault = panel(s, "vault").w_full().padding(22.0).gap(14.0);
     vault = vault.child(
         row()
             .gap(20.0)
             .items_center()
-            .child(orb(54.0, cx.window_layout("vault").map(|r| [r[0] + 50.0, r[1] + 50.0]).unwrap_or(light), light))
+            .child(orb(54.0))
             .child(
                 col()
                     .grow(1.0)
@@ -367,7 +367,7 @@ pub fn providers(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
 // ---------------------------------------------------------------- Models
 
-pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn models(s: &Ui, _cx: &Cx<Ui>) -> El {
     let nodes: [(&'static str, &str, String); 5] = [
         ("mic", "Mic", "16 kHz mono".into()),
         ("asr", "Transcribe", short(&s.cfg.model).to_string()),
@@ -379,8 +379,7 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     for (id, k, v) in nodes {
         let on = s.node == id;
         let key = format!("node-{id}");
-        let at = cx.window_layout(&key).map(|r| [r[0] + r[2] / 2.0, r[1] + 32.0]).unwrap_or(light);
-        let mut o = orb(64.0, at, light);
+        let mut o = orb(64.0);
         if on {
             o = o.shadow(0.0, 40.0, warm().alpha(0.35)).border(1.0, warm().alpha(0.5));
         }
@@ -402,7 +401,7 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     let line = el().h(1.0).w_full().fill(warm().alpha(0.18)).mt(-96.0).mb(95.0);
 
     let detail: El = if s.node == "asr" {
-        let mut list = panel(s, cx, "asr-panel", light).w_full().py(8.0);
+        let mut list = panel(s, "asr-panel").w_full().py(8.0);
         let providers_tabs = ["All", "Deepgram", "Sarvam", "OpenRouter", "Groq"];
         list = list.child(
             row()
@@ -473,7 +472,7 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             "words" => ("Your dictionary", "Sent to the transcriber as hints, given to the cleanup model, then matched locally so near misses get your exact spelling.", "Edit words", Page::Cleanup),
             _ => ("Typed with wtype", "Types into the focused app at 1 ms per key. If typing is blocked, the text goes to the clipboard and the overlay says so.", "Overlay & output", Page::Overlay),
         };
-        panel(s, cx, "node-panel", light).w_full().padding(28.0).child(
+        panel(s, "node-panel").w_full().padding(28.0).child(
             row()
                 .gap(24.0)
                 .items_center()
@@ -492,13 +491,13 @@ pub fn models(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
 // ---------------------------------------------------------------- Cleanup & words
 
-pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
     let mut carts = row().key("carts").gap(12.0).flex_wrap().pt(10.0);
     for (id, note, lat) in CLEANERS {
         let on = s.cfg.cleanup.engine == id;
         let prov = if id == "off" { "None".to_string() } else { providers::label(providers::provider_of(id)).to_string() };
         let key = format!("cart-{}", id.replace('/', "-"));
-        let base = if on { panel(s, cx, &key, light).border(1.0, warm().alpha(0.3)).shadow(0.0, 40.0, warm().alpha(0.12)).offset(0.0, -10.0) } else { sunk().key(key.clone()).radius(18.0) };
+        let base = if on { panel(s, &key).border(1.0, warm().alpha(0.3)).shadow(0.0, 40.0, warm().alpha(0.12)).offset(0.0, -10.0) } else { sunk().key(key.clone()).radius(18.0) };
         carts = carts.child(
             base.w(176.0)
                 .h(150.0)
@@ -632,7 +631,7 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .child(fx_layer(super::fx::BOLT, [0.0, super::fx::MINT, 0.3, 0.0]).radius(26.0));
 
     // Words
-    let mut cloud = panel(s, cx, "cloud", light).w_full().min_h(200.0).padding(28.0).gap(12.0);
+    let mut cloud = panel(s, "cloud").w_full().min_h(200.0).padding(28.0).gap(12.0);
     let mut chips = row().gap(12.0).flex_wrap();
     for (i, w) in s.cfg.words.iter().enumerate() {
         let depth = (i * 7) % 3;
@@ -742,9 +741,9 @@ pub fn cleanup(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         Some(e) => row()
             .gap(24.0)
             .flex_wrap()
-            .child(panel(s, cx, "heard", light).grow(1.0).min_w(300.0).padding(20.0).gap(10.0).child(label(&format!("Heard · {}", short(&e.model)))).child(text(e.raw.clone()).font(TextStyle::new(15.0, 400.0).lh(25.0)).color(c("#8F8F97")).wrap()))
+            .child(panel(s, "heard").grow(1.0).min_w(300.0).padding(20.0).gap(10.0).child(label(&format!("Heard · {}", short(&e.model)))).child(text(e.raw.clone()).font(TextStyle::new(15.0, 400.0).lh(25.0)).color(c("#8F8F97")).wrap()))
             .child(
-                panel(s, cx, "typed", light)
+                panel(s, "typed")
                     .grow(1.0)
                     .min_w(300.0)
                     .padding(20.0)
@@ -792,7 +791,7 @@ fn add_word(s: &mut Ui, tx: &mut Tx) {
 
 // ---------------------------------------------------------------- Hotkeys
 
-pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn hotkeys(s: &Ui, _cx: &Cx<Ui>) -> El {
     let fkeys = ["Esc", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11"];
     let bottom: [(&str, f32); 7] = [("Ctrl", 1.3), ("Super", 1.0), ("Alt", 1.1), ("Space", 5.2), ("Right Alt", 1.1), ("Menu", 1.0), ("Right Ctrl", 1.3)];
     // Keys that are the last cap of one of our shortcuts glow; the dictate key is the one to try.
@@ -815,7 +814,7 @@ pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         }
         bot_row = bot_row.child(cap);
     }
-    let board = panel(s, cx, "board", light).w_full().padding(28.0).child(top_row).child(bot_row).child(
+    let board = panel(s, "board").w_full().padding(28.0).child(top_row).child(bot_row).child(
         row().mt(16.0).justify_between().child(text(if s.listening() { format!("Listening… {talk} again to send") } else { format!("Bound keys glow from underneath. {talk} is hold-to-talk; click any shortcut below to change it.") }).font(mono(11.5)).color(ink3())).child(text("Letters for chords sit on the main block").font(mono(11.5)).color(ink3())),
     );
 
@@ -877,7 +876,7 @@ pub fn hotkeys(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
 // ---------------------------------------------------------------- Overlay settings
 
-pub fn overlay_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
+pub fn overlay_page(s: &Ui, _cx: &Cx<Ui>) -> El {
     let o = &s.cfg.overlay;
     let preview_phase = match s.phase.clone() {
         Phase::Idle => Phase::Listening { model: s.cfg.model.clone(), near_cap: false, mode: crate::engine::Mode::Dictate, app: "Slack".into(), persona: "Casual chat".into(), locked: false, paused: false, code: false, phone: false },

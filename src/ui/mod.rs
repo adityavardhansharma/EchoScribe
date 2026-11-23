@@ -165,7 +165,6 @@ pub struct KeyField {
 
 pub struct Ui {
     pub page: Page,
-    pub light: [f32; 2],
     pub light_live: Live<[f32; 2]>,
     pub cfg: Config,
     pub engine: Option<Sender<Cmd>>,
@@ -274,7 +273,6 @@ impl Ui {
         let onboarding = !cfg.onboarded && (!cfg.imported_legacy || secrets::PROVIDERS.iter().all(|p| !secrets::has(p)));
         Ui {
             page: Page::Home,
-            light: [420.0, 160.0],
             light_live: Live::new([420.0 - 450.0, 160.0 - 450.0]),
             history: history::load(cfg.history_days),
             engine: None,
@@ -569,15 +567,9 @@ pub fn on_key(s: &mut Ui, ev: &rune::KeyEvent, tx: &mut Tx) -> bool {
 /// The pointer only moves the pool of light (a `Live` value) and wakes the resting metal, which
 /// the compositor reads each frame; nothing in the view depends on it, so the view isn't rebuilt.
 fn on_move(s: &mut Ui, p: rune::PointerEvent, tx: &mut Tx) {
-    s.light = [p.window_x, p.window_y];
     s.light_live.set([p.window_x - 450.0 - RAIL - 20.0, p.window_y - 450.0 - 10.0]);
     s.last_move = std::time::Instant::now();
     tx.live_only();
-}
-
-/// Kept for pages that still ask where the light is.
-pub fn light_at(s: &Ui, _cx: &Cx<Ui>) -> [f32; 2] {
-    s.light
 }
 
 const RAIL: f32 = 216.0;
@@ -807,7 +799,6 @@ use rune::Color;
 
 pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
     cue_reset();
-    let light = light_at(s, cx);
     // A soft pool of light that follows the pointer across the stage.
     let glow = el()
         .key("light")
@@ -817,17 +808,17 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         .live_offset(s.light_live.smooth(Spring::new(0.5, 0.0)))
         .inert();
     let page = match s.page {
-        Page::Home => col().child(extra::home_banner(s)).child(pages::home(s, cx, light)).child(extra::setup_card(s, cx, light).mt(24.0)),
-        Page::Notes => extra::notes_page(s, cx, light),
-        Page::Providers => pages::providers(s, cx, light),
-        Page::Models => pages::models(s, cx, light),
-        Page::Cleanup => pages::cleanup(s, cx, light),
-        Page::Style => style::page(s, cx, light),
-        Page::Hotkeys => pages::hotkeys(s, cx, light),
-        Page::Overlay => pages::overlay_page(s, cx, light),
-        Page::History => extra::history_page(s, cx, light),
-        Page::Settings => extra::settings(s, cx, light),
-        Page::Advanced => advanced::page(s, cx, light),
+        Page::Home => col().child(extra::home_banner(s)).child(pages::home(s, cx)).child(extra::setup_card(s, cx).mt(24.0)),
+        Page::Notes => extra::notes_page(s, cx),
+        Page::Providers => pages::providers(s, cx),
+        Page::Models => pages::models(s, cx),
+        Page::Cleanup => pages::cleanup(s, cx),
+        Page::Style => style::page(s, cx),
+        Page::Hotkeys => pages::hotkeys(s, cx),
+        Page::Overlay => pages::overlay_page(s, cx),
+        Page::History => extra::history_page(s, cx),
+        Page::Settings => extra::settings(s, cx),
+        Page::Advanced => advanced::page(s, cx),
     };
     // The page is a rounded slab set into the chassis, framed by a hairline of liquid metal
     // that ripples when the pointer moves. No straight seams anywhere.
@@ -920,7 +911,7 @@ pub fn view(s: &Ui, cx: &mut Cx<Ui>) -> El {
         );
     }
     if s.onboarding {
-        root = root.child(extra::onboarding(s, cx, light));
+        root = root.child(extra::onboarding(s, cx));
     }
     if s.jump_open {
         root = root.child(extra::jump(s));

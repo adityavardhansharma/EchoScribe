@@ -104,7 +104,7 @@ pub fn fx_layer(mark: u32, data: [f32; 4]) -> El {
 
 /// A plate: glass that lets the page's light through, lit warm at its top-left corner where a
 /// small ember tick sits, like the record light on a deck. Every group in the app is one.
-pub fn glass(key: &str, _rect: Option<[f32; 4]>, _light: [f32; 2], warmth: f32) -> El {
+pub fn glass(key: &str, warmth: f32) -> El {
     let rim = if warmth > 0.5 { ember() } else { Color::WHITE };
     col().key(key)
         .radius(22.0)
@@ -164,7 +164,7 @@ pub fn sunk() -> El {
 }
 
 /// A ball of liquid chrome. It ripples while the pointer moves and settles when it stops.
-pub fn orb(size: f32, _at: [f32; 2], _light: [f32; 2]) -> El {
+pub fn orb(size: f32) -> El {
     el().size(size, size)
         .radius(size / 2.0)
         .fill(c("#2A2B30"))

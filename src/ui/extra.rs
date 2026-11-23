@@ -10,8 +10,8 @@ use crate::config::{AppRule, Config, Macro};
 use crate::engine::{Cmd, Phase};
 use crate::{history, notes, providers, secrets, usage};
 
-fn panel(cx: &Cx<Ui>, key: &str, light: [f32; 2]) -> El {
-    glass(key, cx.window_layout(key), light, 0.0)
+fn panel(key: &str) -> El {
+    glass(key, 0.0)
 }
 
 fn field(label_text: &str, input: El) -> El {
@@ -31,7 +31,7 @@ fn toggle(key: &str, t: &str, d: &str, on: bool, flip: fn(&mut Config)) -> El {
 }
 
 /// One cue of the settings transcript: its lines flow across the width.
-fn group(_cx: &Cx<Ui>, _light: [f32; 2], key: &str, name: &str, rows: Vec<El>) -> El {
+fn group(key: &str, name: &str, rows: Vec<El>) -> El {
     let mut b = row().key(key).w_full().flex_wrap().gap(10.0).items_stretch();
     for r in rows {
         b = b.child(r);
@@ -174,7 +174,7 @@ fn save_note(s: &mut Ui, tx: &mut Tx) {
     s.toast("Note saved", true, tx);
 }
 
-pub fn notes_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
+pub fn notes_page(s: &Ui, _cx: &Cx<Ui>) -> El {
     let mut list = col().key("note-list").w(320.0).gap(6.0);
     for n in &s.notes {
         let on = n.id == s.note_sel;
@@ -473,7 +473,7 @@ pub fn select_entry(s: &mut Ui, i: usize) {
     }
 }
 
-pub fn history_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
+pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
     let st = stats(&s.history);
     let max = *st.days.iter().max().unwrap_or(&1).max(&1) as f32;
     let mut bars = row().gap(8.0).items_end().h(64.0);
@@ -691,7 +691,7 @@ fn chip_pill(key: &str, name: &str, on: bool, value: String) -> El {
 
 pub const SETTINGS_TABS: [&str; 5] = ["Essentials", "Writing", "Devices", "Privacy", "Power"];
 
-pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
     let on = s.cfg.enabled;
     let knob = el()
         .size(56.0, 56.0)
@@ -730,9 +730,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
     let c2 = &s.cfg;
     let general = group(
-        cx,
-        light,
-        "g-general",
+                "g-general",
         "General",
         vec![
             line("s-login", "Start at login", "Runs as a systemd user service", s.autostart, |s: &mut Ui| {
@@ -753,9 +751,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     );
     let paste = c2.paste_over;
     let speed = group(
-        cx,
-        light,
-        "g-speed",
+                "g-speed",
         "Speed",
         vec![
             toggle("s-live", "Live words", "With Deepgram, words stream while you speak; the transcript is ready on release", c2.live_text, |c| c.live_text ^= true),
@@ -778,9 +774,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         ],
     );
     let context = group(
-        cx,
-        light,
-        "g-context",
+                "g-context",
         "Context",
         vec![
             toggle("s-caret", "Read around the cursor", "Spacing and capitals that fit, and never dictating into password fields (AT-SPI)", c2.caret_context, |c| c.caret_context ^= true),
@@ -798,9 +792,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         _ => "Forever",
     };
     let privacy = group(
-        cx,
-        light,
-        "g-privacy",
+                "g-privacy",
         "Privacy",
         vec![
             toggle("s-incog", "Incognito", &format!("Nothing is kept or learned, no hooks run · {}", crate::hypr::pretty(&s.cfg, "incognito")), c2.incognito, |c| c.incognito ^= true),
@@ -879,9 +871,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         "phone".into(),
     ));
     let mic = group(
-        cx,
-        light,
-        "g-mic",
+                "g-mic",
         "Microphone",
         vec![
             picker,
@@ -892,9 +882,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         ],
     );
     let text_group = group(
-        cx,
-        light,
-        "g-text",
+                "g-text",
         "Text",
         vec![
             toggle("s-punct", "Spoken punctuation", "“comma”, “question mark”, “new paragraph”, “open quote” — works with cleanup off too", c2.spoken_punctuation, |c| c.spoken_punctuation ^= true),
@@ -910,9 +898,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         _ => "Editors and terminals",
     };
     let lang = group(
-        cx,
-        light,
-        "g-lang",
+                "g-lang",
         "Code and Hinglish",
         vec![
             setting(
@@ -939,9 +925,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     }
     let budget = c2.budget;
     let spending = group(
-        cx,
-        light,
-        "g-spend",
+                "g-spend",
         "Spending",
         vec![
             col().w_full()
@@ -967,9 +951,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     );
     let local_ok = providers::local_available();
     let local = group(
-        cx,
-        light,
-        "g-local",
+                "g-local",
         "Local model",
         vec![
             col().w_full()
@@ -1000,9 +982,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         profiles = profiles.child(text("No profiles yet.").font(small()).color(ink3()));
     }
     let profile_group = group(
-        cx,
-        light,
-        "g-profiles",
+                "g-profiles",
         "Profiles",
         vec![col().w_full().px(4.0).py(6.0).gap(12.0).child(text("A profile keeps your models, voices, app rules and words. Switch for work, personal or a client.").font(small()).color(ink3()).wrap()).child(profiles).child(
             row().gap(10.0).items_end().child(field("Save current as", line_input(&s.profile_name, "pf-name", "Work", false, |s| &mut s.profile_name))).child(button_primary("pf-save", "Save", |s: &mut Ui, tx| {
@@ -1030,9 +1010,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         );
     }
     let echoconnect = group(
-        cx,
-        light,
-        "g-echoconnect",
+                "g-echoconnect",
         "EchoConnect",
         vec![
             col().w_full()
@@ -1046,9 +1024,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         ],
     );
     let devices = group(
-        cx,
-        light,
-        "g-devices",
+                "g-devices",
         "Sync and devices",
         vec![
             col().w_full()
@@ -1086,9 +1062,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         );
     }
     let automation = group(
-        cx,
-        light,
-        "g-auto",
+                "g-auto",
         "Hooks and macros",
         vec![col().w_full()
             .px(4.0)
@@ -1116,9 +1090,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     );
     let voice_opts = ["anushka", "manisha", "vidya", "arya", "abhilash", "karun"];
     let about = group(
-        cx,
-        light,
-        "g-about",
+                "g-about",
         "Read aloud and about",
         vec![
             setting("s-tts", "Read-aloud voice", &format!("Sarvam bulbul · {} reads the selection", crate::hypr::pretty(&s.cfg, "speak")), seg("tts", &voice_opts, &c2.tts_voice, |s: &mut Ui, v: &str| {
@@ -1165,7 +1137,7 @@ pub fn settings(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
 // ---------------------------------------------------------------- First run
 
-pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn onboarding(s: &Ui, _cx: &Cx<Ui>) -> El {
     let has_legacy = s.legacy.found && !s.legacy.keys.is_empty();
     let steps = ["Keys", "Microphone", "Practice", "Hotkeys"];
     let mut dots = row().gap(6.0);
@@ -1255,7 +1227,7 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 s.commit();
             }))),
     };
-    let sheet = panel(cx, "onboard", light).w(660.0).padding(32.0).gap(22.0).modal(true, |s: &mut Ui| s.onboarding = false).child(row().justify_between().items_center().child(label(&format!("Welcome · {} of 4 · {}", s.onboard_step.min(3) + 1, steps[s.onboard_step.min(3) as usize]))).child(dots)).child(body);
+    let sheet = panel("onboard").w(660.0).padding(32.0).gap(22.0).modal(true, |s: &mut Ui| s.onboarding = false).child(row().justify_between().items_center().child(label(&format!("Welcome · {} of 4 · {}", s.onboard_step.min(3) + 1, steps[s.onboard_step.min(3) as usize]))).child(dots)).child(body);
     row().key("scrim").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).center().fill(black(0.55)).backdrop_blur(10.0).transition(rune::Transition::opacity()).child(sheet)
 }
 
@@ -1263,7 +1235,7 @@ pub fn onboarding(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
 
 /// The first days: what's left to make dictation feel like yours. Steps are live (they tick
 /// themselves off), clickable, and the card goes away when done or put away.
-pub fn setup_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn setup_card(s: &Ui, _cx: &Cx<Ui>) -> El {
     let key = s.keys.values().any(|k| !matches!(k.state, super::KeyState::Missing | super::KeyState::Bad(_)));
     let (talk, edit) = (crate::hypr::pretty(&s.cfg, "dictate"), crate::hypr::pretty(&s.cfg, "command"));
     let steps: [(&str, String, bool, fn(&mut Ui)); 5] = [
@@ -1310,7 +1282,7 @@ pub fn setup_card(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         st = if is_next { st.fill(warm().alpha(0.06)).border(1.0, warm().alpha(0.25)) } else { st.border(1.0, white(0.06)).hover(white(0.03)) };
         list = list.child(st);
     }
-    glass("setup", cx.window_layout("setup"), light, 0.0)
+    glass("setup", 0.0)
         .w_full()
         .padding(22.0)
         .gap(16.0)

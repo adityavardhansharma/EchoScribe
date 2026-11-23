@@ -21,11 +21,11 @@ pub fn refresh(s: &mut Ui) {
     s.checks = doctor::run();
 }
 
-fn panel(cx: &Cx<Ui>, key: &str, light: [f32; 2]) -> El {
-    glass(key, cx.window_layout(key), light, 0.0)
+fn panel(key: &str) -> El {
+    glass(key, 0.0)
 }
 
-pub fn page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+pub fn page(s: &Ui, cx: &Cx<Ui>) -> El {
     let head = row()
         .gap(20.0)
         .items_end()
@@ -43,15 +43,15 @@ pub fn page(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(button("adv-back", "Back to Settings", |s: &mut Ui, _| s.page = Page::Settings)),
         );
     let body = match s.adv_tab {
-        "Log" => log(s, cx, light),
-        "Diagnostics" => diagnostics(s, cx, light),
-        "Data" => data(s, cx, light),
-        _ => network(s, cx, light),
+        "Log" => log(s, cx),
+        "Diagnostics" => diagnostics(s, cx),
+        "Data" => data(s, cx),
+        _ => network(s, cx),
     };
     col().gap(32.0).child(head).child(body)
 }
 
-fn network(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn network(s: &Ui, _cx: &Cx<Ui>) -> El {
     let today = crate::history::now().saturating_sub(86_400);
     let recent: Vec<&netlog::Call> = s.net.iter().filter(|c| c.at >= today).collect();
     let mut by_host: Vec<(String, usize)> = Vec::new();
@@ -72,7 +72,7 @@ fn network(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     if by_host.is_empty() {
         hosts = hosts.child(text("Nothing in the last 24 hours.").font(small()).color(ink3()));
     }
-    let summary = panel(cx, "net-sum", light)
+    let summary = panel("net-sum")
         .w_full()
         .padding(24.0)
         .child(
@@ -85,7 +85,7 @@ fn network(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .child(readout("With context", with_ctx.to_string()))
                 .child(col().gap(8.0).grow(1.0).min_w(260.0).child(label("Where it went")).child(hosts)),
         );
-    let mut table = panel(cx, "net-table", light).w_full().py(8.0).child(
+    let mut table = panel("net-table").w_full().py(8.0).child(
         row()
             .px(22.0)
             .py(10.0)
@@ -131,7 +131,7 @@ fn network(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         })))
 }
 
-fn log(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn log(s: &Ui, _cx: &Cx<Ui>) -> El {
     let mut lines = col().gap(2.0);
     for l in s.logs.iter().rev().take(400) {
         let warn = l.contains(" warn ");
@@ -142,7 +142,7 @@ fn log(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     }
     col()
         .gap(16.0)
-        .child(panel(cx, "log", light).w_full().padding(20.0).child(lines))
+        .child(panel("log").w_full().padding(20.0).child(lines))
         .child(
             row()
                 .gap(10.0)
@@ -167,9 +167,9 @@ fn log(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         )
 }
 
-fn diagnostics(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn diagnostics(s: &Ui, _cx: &Cx<Ui>) -> El {
     let bad_n = s.checks.iter().filter(|c| c.ok == Some(false)).count();
-    let mut list = panel(cx, "checks", light).w_full().py(8.0).child(
+    let mut list = panel("checks").w_full().py(8.0).child(
         row().px(22.0).py(12.0).justify_between().child(label(&format!("{} checks", s.checks.len()))).child(text(if bad_n == 0 { "All good".to_string() } else { format!("{bad_n} need attention") }).font(small()).color(if bad_n == 0 { ok() } else { bad() })),
     );
     for (i, c) in s.checks.iter().enumerate() {
@@ -197,7 +197,7 @@ fn c_bad() -> rune::Color {
     c("#FF8A8A")
 }
 
-fn data(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+fn data(s: &Ui, _cx: &Cx<Ui>) -> El {
     let cfg_text = toml::to_string_pretty(&s.cfg).unwrap_or_default();
     let open_dir = |key: &'static str, name: &'static str, dir: std::path::PathBuf| {
         button(key, name, move |_: &mut Ui, _| {
@@ -207,7 +207,7 @@ fn data(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
     col()
         .gap(20.0)
         .child(
-            panel(cx, "data", light)
+            panel("data")
                 .w_full()
                 .padding(24.0)
                 .gap(16.0)
@@ -239,6 +239,6 @@ fn data(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                         })),
                 ),
         )
-        .child(panel(cx, "raw-cfg", light).w_full().padding(20.0).gap(10.0).child(label("Current settings")).child(text(cfg_text).font(mono(11.5)).color(ink2()).wrap().selectable(true)))
+        .child(panel("raw-cfg").w_full().padding(20.0).gap(10.0).child(label("Current settings")).child(text(cfg_text).font(mono(11.5)).color(ink2()).wrap().selectable(true)))
         .child(el().h(1.0))
 }
