@@ -1009,6 +1009,8 @@ pub fn import_legacy(s: &mut Ui, tx: &mut Tx) {
     if let Err(e) = crate::config::scrub_legacy_keys() {
         s.toast(format!("Keys stored, but config.env could not be blanked: {e}"), false, tx);
     }
+    // They're in the keyring now; offering to import them again would only re-apply old settings.
+    s.legacy.keys.clear();
     s.onboard_done = true;
     for p in secrets::PROVIDERS {
         if secrets::has(p) {
