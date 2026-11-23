@@ -428,7 +428,7 @@ fn personalities(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .motion(MORPH)
                 .press_scale(0.97)
                 .on_press(move |s: &mut Ui| select_persona(s, &id))
-                .child(row().justify_between().items_center().child(text(if everywhere { "EVERYWHERE".into() } else { format!("{used_by} APPS") }).font(TextStyle::new(10.0, 500.0).mono().tracking(1.2)).color(if everywhere { warm() } else { faint() })).child(led(if everywhere { Some(warm()) } else if editing { Some(ok()) } else { None })))
+                .child(row().justify_between().items_center().child(text(if everywhere { "EVERYWHERE".into() } else { count(used_by, "app", "apps").to_uppercase() }).font(TextStyle::new(10.0, 500.0).mono().tracking(1.2)).color(if everywhere { warm() } else { faint() })).child(led(if everywhere { Some(warm()) } else if editing { Some(ok()) } else { None })))
                 .child(text(p.name.clone()).font(TextStyle::new(19.0, 400.0).tracking(-0.4)).color(if editing { ink() } else { ink2() }))
                 .child(text(format!("“{}”", sample.chars().take(90).collect::<String>())).font(TextStyle::new(12.5, 400.0).lh(19.0)).color(ink3()).wrap().max_lines(3).grow(1.0))
                 .child(text(traits(p)).font(mono(10.5)).color(faint()).max_lines(1)),
