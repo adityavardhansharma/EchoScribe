@@ -95,8 +95,13 @@ fn items() -> Vec<Item> {
     v
 }
 
+/// The list shows at most this many; the keyboard stays inside it.
+const SHOWN: usize = 30;
+
 fn on_key(s: &mut Palette, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    let n = s.matches().len();
+    let n = s.matches().len().min(SHOWN);
+    // Typing narrows the list under the selection; keep it on a row that's still there.
+    s.sel = s.sel.min(n.saturating_sub(1));
     match ev.key {
         Key::Down => s.sel = (s.sel + 1).min(n.saturating_sub(1)),
         Key::Up => s.sel = s.sel.saturating_sub(1),
@@ -114,6 +119,9 @@ fn on_key(s: &mut Palette, ev: &KeyEvent, tx: &mut Tx) -> bool {
 pub fn view(s: &Palette, _cx: &mut Cx<Palette>) -> El {
     let words = s.selection.split_whitespace().count();
     let preview: String = s.selection.split_whitespace().take(14).collect::<Vec<_>>().join(" ");
+    let more = if words > 14 { "…" } else { "" };
+    let found = s.matches();
+    let sel = s.sel.min(found.len().min(SHOWN).saturating_sub(1));
     let search = row()
         .key("search")
         .h(58.0)
@@ -139,10 +147,11 @@ pub fn view(s: &Palette, _cx: &mut Cx<Palette>) -> El {
         .items_center()
         .fill(if words > 0 { warm().alpha(0.04) } else { bad().alpha(0.05) })
         .child(led(Some(if words > 0 { warm() } else { bad() })))
-        .child(text(if words > 0 { format!("{words} words selected · “{preview}…”") } else { "Nothing selected. Select text in your app first.".into() }).font(small()).color(ink2()).max_lines(1).grow(1.0).min_w(0.0));
+        .child(text(if words > 0 { format!("{} selected · “{preview}{more}”", count(words, "word", "words")) } else { "Nothing selected. Select text in your app first.".into() }).font(small()).color(ink2()).max_lines(1).grow(1.0).min_w(0.0));
     let mut list = col().key("list").w_full().py(6.0).px(8.0).gap(2.0).grow(1.0).min_h(0.0).scroll(rune::ScrollSpec { stick_bottom: false });
-    for (i, a) in s.matches().into_iter().enumerate().take(30) {
-        let on = i == s.sel;
+    let none = found.is_empty();
+    for (i, a) in found.into_iter().enumerate().take(SHOWN) {
+        let on = i == sel;
         let run = a.cmd.clone();
         let mut r = row()
             .key(format!("pa-{i}-{}", a.name))
@@ -160,7 +169,7 @@ pub fn view(s: &Palette, _cx: &mut Cx<Palette>) -> El {
         r = if on { r.fill(c("#E4E6EA")).gradient(Color::WHITE, c("#CFD1D6")).shadow(4.0, 14.0, black(0.6)) } else { r.hover(white(0.05)) };
         list = list.child(r);
     }
-    if s.matches().is_empty() {
+    if none {
         list = list.child(text("No action matches. Add one in EchoScribe → Style → Actions.").font(body()).color(ink3()).px(14.0).py(14.0));
     }
     let foot = row().px(20.0).py(12.0).gap(18.0).child(text("↑↓ choose").font(mono(11.0)).color(faint())).child(text("enter run").font(mono(11.0)).color(faint())).child(text("esc close").font(mono(11.0)).color(faint()));
