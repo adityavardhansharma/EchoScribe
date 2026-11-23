@@ -656,7 +656,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 flash(if cfg.incognito { "Incognito · nothing is kept".into() } else { "Incognito off".into() }, &mut phase, &mut settle);
             }
             Cmd::ArmMacro(m) => {
-                flash(format!("Press Right Ctrl to run “{}”", m.phrase), &mut phase, &mut settle);
+                flash(format!("Press {} to run “{}”", crate::hypr::pretty(&cfg, "dictate"), m.phrase), &mut phase, &mut settle);
                 settle = Some(Instant::now() + Duration::from_secs(4));
                 armed = Some((m, Instant::now()));
             }
@@ -806,7 +806,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     }
                     Err(msg) => {
                         applog::warn(format!("dictation failed: {msg}"));
-                        output::notify("EchoScribe", &format!("{msg}\nSuper Ctrl R retries."));
+                        output::notify("EchoScribe", &format!("{msg}\n{} retries.", crate::hypr::pretty(&cfg, "retry")));
                         set(Phase::Error(msg), &mut phase);
                         settle = Some(Instant::now() + Duration::from_millis(3600));
                     }
