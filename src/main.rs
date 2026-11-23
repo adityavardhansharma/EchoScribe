@@ -291,7 +291,7 @@ fn run_app(open: bool) {
             view: ui::overlay::view,
         })
         .compositor(ui::fx::Fx::new(ui::overlay::mood)),
-        OverlayState { prefs: cfg.overlay.clone(), ..OverlayState::default() },
+        OverlayState { prefs: cfg.overlay.clone(), keys: ui::overlay::keys_of(&cfg), ..OverlayState::default() },
     );
     if cfg.overlay.resting_dot {
         overlay.show();

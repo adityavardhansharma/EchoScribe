@@ -883,7 +883,7 @@ pub fn overlay_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
         Phase::Idle => Phase::Listening { model: s.cfg.model.clone(), near_cap: false, mode: crate::engine::Mode::Dictate, app: "Slack".into(), persona: "Casual chat".into(), locked: false, paused: false, code: false, phone: false },
         p => p,
     };
-    let fake = super::overlay::OverlayState { phase: preview_phase, levels: if s.listening() { s.levels[s.levels.len() - 22..].to_vec() } else { (0..22).map(|i| ((i as f32 * 0.9).sin() * (i as f32 * 0.37).cos()).abs() * 0.85 + 0.08).collect() }, secs: if s.listening() { 4.0 } else { 12.0 }, prefs: s.cfg.overlay.clone(), shown: true, live: String::new(), landed_at: None };
+    let fake = super::overlay::OverlayState { phase: preview_phase, levels: if s.listening() { s.levels[s.levels.len() - 22..].to_vec() } else { (0..22).map(|i| ((i as f32 * 0.9).sin() * (i as f32 * 0.37).cos()).abs() * 0.85 + 0.08).collect() }, secs: if s.listening() { 4.0 } else { 12.0 }, prefs: s.cfg.overlay.clone(), shown: true, live: String::new(), landed_at: None, keys: super::overlay::keys_of(&s.cfg) };
     let mut stage_box = well().key("ov-preview").w_full().h(260.0).radius(18.0).clip_rounded(18.0);
     for (i, w) in [60.0, 82.0, 45.0, 70.0, 90.0, 38.0, 66.0].iter().enumerate() {
         stage_box = stage_box.child(el().h(7.0).w(w * 5.0).radius(3.0).fill(c(if i % 3 == 0 { "#2E2E34" } else { "#1E1E22" })).absolute(60.0, 34.0 + i as f32 * 18.0));
@@ -940,6 +940,7 @@ pub fn overlay_page(s: &Ui, _cx: &Cx<Ui>, _light: [f32; 2]) -> El {
             shown: true,
             live: String::new(),
             landed_at: None,
+            keys: super::overlay::keys_of(&s.cfg),
         };
         let pick = name.to_string();
         let k = format!("skin-{name}");

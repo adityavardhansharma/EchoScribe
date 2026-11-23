@@ -421,9 +421,13 @@ impl Ui {
     pub fn push_overlay_prefs(&self) {
         if let Some(o) = &self.overlay {
             let prefs = self.cfg.overlay.clone();
+            let keys = overlay::keys_of(&self.cfg);
             let top = prefs.position == "Top";
             o.set_edge(if top { rune::ScreenEdge::Top } else { rune::ScreenEdge::Bottom });
-            o.update(move |st, _| st.prefs = prefs);
+            o.update(move |st, _| {
+                st.prefs = prefs;
+                st.keys = keys;
+            });
         }
     }
 
