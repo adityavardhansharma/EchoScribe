@@ -647,7 +647,7 @@ const ASSISTANTS: [(&str, &str); 4] = [
 
 fn actions(s: &Ui, _cx: &Cx<Ui>) -> El {
     let edit = crate::hypr::pretty(&s.cfg, "command");
-    let step = |n: &str, t: &str, d: &str| col().gap(6.0).grow(1.0).min_w(150.0).child(text(n.to_string()).font(mono(11.0)).color(warm())).child(text(t.to_string()).font(TextStyle::new(15.0, 500.0)).color(ink())).child(text(d.to_string()).font(small()).color(ink3()).wrap());
+    let step = |n: &str, t: &str, d: &str| col().gap(6.0).w(0.0).grow(1.0).min_w(110.0).child(text(n.to_string()).font(mono(11.0)).color(warm())).child(text(t.to_string()).font(TextStyle::new(15.0, 500.0)).color(ink())).child(text(d.to_string()).font(small()).color(ink3()).wrap());
     let mut assist = row().gap(8.0).flex_wrap();
     for (id, name) in ASSISTANTS {
         let has = crate::secrets::has(providers::provider_of(id));
