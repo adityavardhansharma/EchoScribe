@@ -39,7 +39,13 @@ pub enum Page {
     Advanced,
 }
 
-pub const SCENES: &[(&str, fn(&mut Ui))] = &[
+/// A snapshot scene: its name and how to put the window in that state.
+pub type Scene = (&'static str, fn(&mut Ui));
+
+/// What a toast's Undo button runs.
+pub type Undo = Box<dyn Fn(&mut Ui)>;
+
+pub const SCENES: &[Scene] = &[
     ("home", |s| {
         s.onboarding = false;
         s.page = Page::Home;
@@ -265,7 +271,7 @@ pub struct Ui {
     /// Background jobs in flight (the thin bar under the header).
     pub busy: std::sync::Arc<std::sync::atomic::AtomicUsize>,
     /// What the toast's Undo button restores.
-    pub undo: Option<Box<dyn Fn(&mut Ui)>>,
+    pub undo: Option<Undo>,
     pub settings_tab: &'static str,
     pub shortcuts_open: bool,
     /// Hotkeys written and included (for the setup checklist), read on load.
