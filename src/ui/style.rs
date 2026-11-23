@@ -7,7 +7,7 @@
 use rune::{Color, Cx, El, TextStyle, Tx, col, el, row, text, text_input};
 
 use super::kit::*;
-use super::{Page, Ui};
+use super::Ui;
 use crate::config::{Action, AppRule, Personality, Snippet, Template};
 use crate::engine::Cmd;
 use crate::providers;

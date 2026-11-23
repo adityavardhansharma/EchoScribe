@@ -14,11 +14,7 @@ pub fn glyph(size: f32, color: Color) -> El {
 }
 
 pub fn title(kicker: &str, headline: &str, sub: &str) -> El {
-    // Kickers were numbered in dock order; the order changed, so the numbers go.
-    let kicker = match kicker.split_once(" · ") {
-        Some((n, rest)) if n.chars().all(|c| c.is_ascii_digit()) => rest,
-        _ => kicker,
-    };
+    // The kicker ("02 · Providers") isn't drawn any more: the rail already says where you are.
     let _ = kicker;
     // Every headline ends on an ember full stop: the sentence has landed.
     let (body_text, stop) = match headline.strip_suffix('.') {
@@ -364,10 +360,8 @@ fn save_key(s: &mut Ui, p: &'static str, tx: &mut Tx) {
 
 pub fn providers(s: &Ui, cx: &Cx<Ui>) -> El {
     let mut cards = row().key("cards").gap(16.0).flex_wrap().items_start();
-    for (i, p) in secrets::PROVIDERS.iter().enumerate() {
-        let c = provider_card(s, cx, p);
-        let _ = i;
-        cards = cards.child(c);
+    for p in secrets::PROVIDERS.iter() {
+        cards = cards.child(provider_card(s, cx, p));
     }
     let mut vault = panel(s, "vault").w_full().padding(22.0).gap(14.0);
     vault = vault.child(
