@@ -522,9 +522,10 @@ fn personalities(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .flex_wrap()
                 .child(field("Said", input(&s.p_raw, "p-raw", "yeah so lets push it", false, |s| &mut s.p_raw)))
                 .child(field("Should come out as", input(&s.p_out, "p-out", "Let's push it.", false, |s| &mut s.p_out)))
-                .child(button("p-ex-add", "Add example", |s: &mut Ui, _| {
+                .child(button("p-ex-add", "Add example", |s: &mut Ui, tx| {
                     let (a, b) = (s.p_raw.text.trim().to_string(), s.p_out.text.trim().to_string());
                     if a.is_empty() || b.is_empty() {
+                        s.toast("An example needs both what you said and how it should come out", false, tx);
                         return;
                     }
                     s.p_raw.clear();
@@ -852,6 +853,7 @@ fn snippets(s: &Ui, cx: &Cx<Ui>) -> El {
 fn add_template(s: &mut Ui, tx: &mut Tx) {
     let (n, p) = (s.t_name.text.trim().to_string(), s.t_prompt.text.trim().to_string());
     if n.is_empty() || p.is_empty() {
+        s.toast(if n.is_empty() { "Give the template a name" } else { "Say what the template should turn your words into" }, false, tx);
         return;
     }
     let id = slug(&n);
