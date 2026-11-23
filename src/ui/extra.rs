@@ -424,6 +424,8 @@ fn jump_matches(s: &Ui) -> Vec<usize> {
 
 fn jump_key(s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx) -> bool {
     let m = jump_matches(s);
+    // Typing narrows the list under the selection; keep it on a row that's still there.
+    s.jump_sel = s.jump_sel.min(m.len().saturating_sub(1));
     match ev.key {
         rune::Key::Down => s.jump_sel = (s.jump_sel + 1).min(m.len().saturating_sub(1)),
         rune::Key::Up => s.jump_sel = s.jump_sel.saturating_sub(1),
@@ -441,9 +443,11 @@ fn jump_key(s: &mut Ui, ev: &rune::KeyEvent, _tx: &mut Tx) -> bool {
 
 pub fn jump(s: &Ui) -> El {
     let mut list = col().gap(2.0).padding(8.0);
-    for (k, i) in jump_matches(s).into_iter().enumerate() {
+    let found = jump_matches(s);
+    let sel = s.jump_sel.min(found.len().saturating_sub(1));
+    for (k, i) in found.into_iter().enumerate() {
         let d = &DESTS[i];
-        let on = k == s.jump_sel;
+        let on = k == sel;
         let mut r = row()
             .key(format!("jump-{i}"))
             .role("option")
