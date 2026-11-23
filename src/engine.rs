@@ -107,7 +107,8 @@ pub enum Cmd {
     Cap,
     Report(Phase),
     ArmMacro(Macro),
-    Keep(Failed),
+    /// Boxed: a failed recording is large, and every other command shares the enum's size.
+    Keep(Box<Failed>),
     Finished(Result<(history::Entry, Landed), String>),
 }
 
@@ -396,7 +397,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 let streamed = r.stream.and_then(|s| Arc::try_unwrap(s).ok()).and_then(Stream::finish);
                 let res = process(&cfg2, &r.model, &pcm, &r.ctx, streamed, &me2);
                 if res.is_err() {
-                    let _ = me2.send(Cmd::Keep(Failed { pcm, model: r.model.clone(), ctx: r.ctx.clone() }));
+                    let _ = me2.send(Cmd::Keep(Box::new(Failed { pcm, model: r.model.clone(), ctx: r.ctx.clone() })));
                 }
                 let _ = me2.send(Cmd::Finished(res));
             });
@@ -562,13 +563,13 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 std::thread::spawn(move || {
                     let res = process(&cfg2, &f.model, &f.pcm, &f.ctx, None, &me2);
                     if res.is_err() {
-                        let _ = me2.send(Cmd::Keep(f));
+                        let _ = me2.send(Cmd::Keep(Box::new(f)));
                     }
                     let _ = me2.send(Cmd::Finished(res));
                 });
             }
             Cmd::Keep(f) => {
-                failed.push_back(f);
+                failed.push_back(*f);
                 while failed.len() > 3 {
                     failed.pop_front();
                 }
