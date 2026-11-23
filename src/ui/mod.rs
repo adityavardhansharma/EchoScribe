@@ -119,6 +119,31 @@ pub const SCENES: &[(&str, fn(&mut Ui))] = &[
         advanced::open(s);
     }),
     ("onboarding", |s| s.onboarding = true),
+    ("settings-writing", |s| {
+        s.onboarding = false;
+        s.page = Page::Settings;
+        s.settings_tab = "Writing";
+    }),
+    ("settings-devices", |s| {
+        s.onboarding = false;
+        s.page = Page::Settings;
+        s.settings_tab = "Devices";
+    }),
+    ("settings-privacy", |s| {
+        s.onboarding = false;
+        s.page = Page::Settings;
+        s.settings_tab = "Privacy";
+    }),
+    ("settings-power", |s| {
+        s.onboarding = false;
+        s.page = Page::Settings;
+        s.settings_tab = "Power";
+    }),
+    ("actions", |s| {
+        s.onboarding = false;
+        s.page = Page::Style;
+        s.style_tab = "Actions";
+    }),
     ("shortcuts", |s| {
         s.onboarding = false;
         s.shortcuts_open = true;
