@@ -627,20 +627,27 @@ pub fn history_page(s: &Ui, _cx: &Cx<Ui>) -> El {
             };
             let mut reclean = row().gap(6.0).flex_wrap();
             for p in s.cfg.personalities.iter().take(6) {
-                let pid = p.id.clone();
+                let (pid, pname) = (p.id.clone(), p.name.clone());
                 let raw2 = raw.clone();
                 reclean = reclean.child(button(&format!("rc-{}", p.id), &p.name, move |s: &mut Ui, _| {
                     let (cfg, persona) = (s.cfg.clone(), s.cfg.persona(&pid));
-                    let raw3 = raw2.clone();
+                    let (raw3, pname) = (raw2.clone(), pname.clone());
+                    s.say(format!("Cleaning it up as {pname}…"), true);
                     s.background(
                         move || providers::cleanup(&cfg, &raw3, "", &persona, &AppRule::default(), "", None),
                         move |s, r| match r {
                             Ok(t) => {
-                                if let Some(e) = s.history.iter_mut().find(|e| e.at == at) {
-                                    e.text = t.clone();
-                                }
+                                let Some(e) = s.history.iter_mut().find(|e| e.at == at) else { return };
+                                let before = std::mem::replace(&mut e.text, t.clone());
                                 history::rewrite(&s.history);
                                 s.hist_edit.replace_text(t);
+                                s.toast_undo(format!("Cleaned up again as {pname}"), move |s| {
+                                    if let Some(e) = s.history.iter_mut().find(|e| e.at == at) {
+                                        e.text = before.clone();
+                                    }
+                                    history::rewrite(&s.history);
+                                    s.hist_edit.replace_text(before.clone());
+                                });
                             }
                             Err(e) => s.say(e, false),
                         },
