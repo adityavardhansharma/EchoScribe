@@ -157,7 +157,7 @@ pub fn view_inner(s: &OverlayState) -> El {
             let via = if *phone { " · phone mic" } else { "" };
             let code_tag = if *code { " · code" } else { "" };
             above = Some(match (mode, locked) {
-                _ if *paused => chip(format!("Paused · {} resumes", s.keys[1]), warm()),
+                _ if *paused => chip(if s.keys[1] == "no key" { "Paused".into() } else { format!("Paused · {} resumes", s.keys[1]) }, warm()),
                 (Mode::Dictate, true) => chip(format!("Hands-free{via}{code_tag} · tap {} to send", s.keys[0]), sk.color),
                 (Mode::Command(n), _) => chip(format!("Editing selection · {n} words · say what to change"), violet()),
                 (Mode::Write, _) => chip("Write · say what you want written".into(), violet()),
@@ -201,7 +201,7 @@ pub fn view_inner(s: &OverlayState) -> El {
         Phase::Error(e) => {
             inner = inner.child(el().size(8.0, 8.0).radius(4.0).fill(bad()).shadow(0.0, 12.0, bad())).child(text(e.clone()).font(TextStyle::new(12.5, 400.0)).color(ink()).max_lines(1).grow(1.0).min_w(0.0));
             if !e.contains("password") && !e.contains("Select some text") {
-                above = Some(chip(format!("Audio kept · {} retries", s.keys[2]), bad()));
+                above = Some(chip(if s.keys[2] == "no key" { "Audio kept · retry from Home".into() } else { format!("Audio kept · {} retries", s.keys[2]) }, bad()));
             }
         }
     }
