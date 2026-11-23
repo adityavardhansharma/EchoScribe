@@ -157,7 +157,7 @@ fn pump(mut src: impl Read, mut each: impl FnMut(&[i16]) -> bool) {
         if bytes.len() % 2 == 1 {
             carry = bytes.pop();
         }
-        let pcm: Vec<i16> = bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let pcm: Vec<i16> = bytes.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         if !each(&pcm) {
             break;
         }
@@ -456,7 +456,7 @@ pub fn decode_file(path: &std::path::Path) -> Result<Vec<i16>, String> {
     if !out.status.success() {
         return Err(format!("Couldn't read {}", path.display()));
     }
-    Ok(out.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+    Ok(out.stdout.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect())
 }
 
 /// Soft start / stop / error tones, synthesised once and played with `pw-play`.
