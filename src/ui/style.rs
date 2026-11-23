@@ -464,7 +464,7 @@ fn personalities(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
             s.cfg.persona_mode = if v == "Follow each app" { "auto".into() } else if s.sel_persona.is_empty() { s.cfg.default_persona.clone() } else { s.sel_persona.clone() };
             s.commit();
         },
-    )).child(text("Super Ctrl P cycles through them from anywhere.").font(small()).color(ink3()));
+    )).child(text(format!("{} cycles through them from anywhere.", crate::hypr::pretty(&s.cfg, "persona"))).font(small()).color(ink3()));
 
     let editor = match s.cfg.personalities.iter().find(|p| p.id == s.sel_persona) {
         None => panel(s, cx, "p-editor", light).w_full().padding(28.0).child(text("Pick a personality to tune it, or make a new one.").font(body()).color(ink3())),
@@ -645,11 +645,12 @@ const ASSISTANTS: [(&str, &str); 4] = [
 ];
 
 fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
+    let edit = crate::hypr::pretty(&s.cfg, "command");
     let step = |n: &str, t: &str, d: &str| col().gap(6.0).grow(1.0).min_w(150.0).child(text(n.to_string()).font(mono(11.0)).color(warm())).child(text(t.to_string()).font(TextStyle::new(15.0, 500.0)).color(ink())).child(text(d.to_string()).font(small()).color(ink3()).wrap());
     let mut assist = row().gap(8.0).flex_wrap();
     for (id, name) in ASSISTANTS {
         let has = crate::secrets::has(providers::provider_of(id));
-        assist = assist.child(pill(format!("as-{name}"), if has { name } else { name }, s.cfg.assistant == id, move |s: &mut Ui| {
+        assist = assist.child(pill(format!("as-{name}"), name, s.cfg.assistant == id, move |s: &mut Ui| {
             s.cfg.assistant = id.to_string();
             s.commit();
         }).opacity(if has { 1.0 } else { 0.45 }));
@@ -663,12 +664,12 @@ fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
                 .gap(28.0)
                 .items_center()
                 .flex_wrap()
-                .child(keycap("Right Alt", false, true).h(64.0).px(28.0))
-                .child(col().grow(1.0).min_w(320.0).gap(6.0).child(text("Command mode").font(display(30.0)).color(ink())).child(text("Select text anywhere, hold Right Alt, and say what to change. The selection is replaced in the app's personality.").font(TextStyle::new(14.0, 400.0).lh(22.0)).color(c("#8F8F97")).wrap())),
+                .child(keycap(&crate::hypr::pretty(&s.cfg, "command"), false, true).h(64.0).px(28.0))
+                .child(col().grow(1.0).min_w(320.0).gap(6.0).child(text("Command mode").font(display(30.0)).color(ink())).child(text(format!("Select text anywhere, hold {edit}, and say what to change. The selection is replaced in the app's personality.")).font(TextStyle::new(14.0, 400.0).lh(22.0)).color(c("#8F8F97")).wrap())),
         )
-        .child(row().gap(20.0).flex_wrap().child(step("01", "Select", "Any text, any app")).child(step("02", "Hold Right Alt", "The overlay shows how many words")).child(step("03", "Say it", "“make this more formal”, “translate to Hindi”")).child(step("04", "Replaced", "Typed over your selection")))
+        .child(row().gap(20.0).flex_wrap().child(step("01", "Select", "Any text, any app")).child(step("02", &format!("Hold {edit}"), "The overlay shows how many words")).child(step("03", "Say it", "“make this more formal”, “translate to Hindi”")).child(step("04", "Replaced", "Typed over your selection")))
         .child(rule())
-        .child(setting("cmd-write", "Write when nothing is selected", "Hold Right Alt with no selection and say what to write: “a polite reply saying I'll be late”. The overlay says Write.", switch("sw-write", s.cfg.write_mode, "Write mode", |s: &mut Ui| {
+        .child(setting("cmd-write", "Write when nothing is selected", &format!("Hold {edit} with no selection and say what to write: “a polite reply saying I'll be late”. The overlay says Write."), switch("sw-write", s.cfg.write_mode, "Write mode", |s: &mut Ui| {
             s.cfg.write_mode ^= true;
             s.commit();
         })).px(0.0))
@@ -710,7 +711,7 @@ fn actions(s: &Ui, cx: &Cx<Ui>, light: [f32; 2]) -> El {
         .items_center()
         .flex_wrap()
         .child(col().grow(1.0).min_w(300.0).gap(4.0).child(text("Actions, no speaking").font(display(26.0)).color(ink())).child(text("Select text and open the palette, or bind any action to its own key.").font(TextStyle::new(13.5, 400.0)).color(c("#8F8F97"))))
-        .child(row().gap(4.0).items_center().child(keycap("Super", false, false)).child(keycap("Ctrl", false, false)).child(keycap("Space", false, true)).child(text("opens the palette").font(small()).color(ink3()).ml(10.0)));
+        .child(row().gap(10.0).items_center().child(chord(&s.cfg, "palette", false)).child(text("opens the palette").font(small()).color(ink3())));
 
     let editor = match s.cfg.actions.iter().find(|a| a.id == s.sel_action) {
         None => el(),
