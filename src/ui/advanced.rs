@@ -88,11 +88,10 @@ fn network(s: &Ui, _cx: &Cx<Ui>) -> El {
             .px(22.0)
             .py(10.0)
             .gap(14.0)
-            .child(label("When").w(110.0))
-            .child(label("Where").w(190.0))
-            .child(label("Why").w(200.0))
-            .child(label("What was sent").grow(1.0))
-            .child(label("Time").w(70.0)),
+            .child(label("When").w(96.0))
+            .child(label("Where and why").w(0.0).grow(1.0))
+            .child(label("What was sent").w(0.0).grow(1.2))
+            .child(label("Time").w(64.0)),
     );
     for (i, c) in s.net.iter().take(150).enumerate() {
         let (day, time) = crate::history::when(c.at);
@@ -107,11 +106,18 @@ fn network(s: &Ui, _cx: &Cx<Ui>) -> El {
                 .py(10.0)
                 .gap(14.0)
                 .items_center()
-                .child(text(format!("{day} {time}")).font(mono(11.0)).color(faint()).w(110.0).max_lines(1))
-                .child(row().w(190.0).gap(8.0).items_center().child(led(Some(if c.ok { ok() } else { bad() }))).child(text(c.host.clone()).font(mono(11.5)).color(ink2()).max_lines(1)))
-                .child(text(c.purpose.clone()).font(small()).color(ink()).w(200.0).max_lines(1))
-                .child(text(if c.ok { what } else { format!("{what} · {}", c.error) }).font(small()).color(if c.ok { ink3() } else { bad() }).grow(1.0).min_w(0.0).max_lines(2).wrap())
-                .child(text(format!("{} ms", c.ms)).font(mono(11.0)).color(faint()).w(70.0)),
+                .child(text(format!("{day} {time}")).font(mono(11.0)).color(faint()).w(96.0).max_lines(2).wrap())
+                .child(
+                    col()
+                        .w(0.0)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .gap(3.0)
+                        .child(row().gap(8.0).items_center().child(led(Some(if c.ok { ok() } else { bad() }))).child(text(c.host.clone()).font(mono(11.5)).color(ink2()).max_lines(1)))
+                        .child(text(c.purpose.clone()).font(small()).color(ink()).max_lines(1)),
+                )
+                .child(text(if c.ok { what } else { format!("{what} · {}", c.error) }).font(small()).color(if c.ok { ink3() } else { bad() }).w(0.0).grow(1.2).min_w(0.0).max_lines(2).wrap())
+                .child(text(if c.ms == 0 { "—".to_string() } else { format!("{} ms", c.ms) }).font(mono(11.0)).color(faint()).w(64.0)),
         );
     }
     if s.net.is_empty() {
