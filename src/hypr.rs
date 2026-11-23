@@ -222,6 +222,16 @@ end)
 /// Hyprland window rules for the palette and the overlay's blur, for hyprland.conf.
 pub const RULES: &str = "windowrule = float, title:^(EchoScribe Actions)$\nwindowrule = center, title:^(EchoScribe Actions)$\nwindowrule = pin, title:^(EchoScribe Actions)$\nwindowrule = float, title:^(EchoScribe Landing)$\nwindowrule = center, title:^(EchoScribe Landing)$\nwindowrule = pin, title:^(EchoScribe Landing)$\nlayerrule = blur, echoscribe-overlay\nlayerrule = ignorealpha 0.05, echoscribe-overlay";
 
+/// Writes beside the file and renames over it: Hyprland reloads on change and must never read
+/// half of `hyprland.lua`.
+/// A symlinked config (dotfiles) is written through to its target, so the link survives.
+fn write_atomic(p: &std::path::Path, text: &str) -> std::io::Result<()> {
+    let real = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let tmp = real.with_extension("lua.echoscribe-tmp");
+    std::fs::write(&tmp, text)?;
+    std::fs::rename(&tmp, &real)
+}
+
 /// Whether the shortcuts file exists and Hyprland loads it.
 pub fn installed() -> bool {
     path().exists() && included()
@@ -242,7 +252,7 @@ pub fn install(cfg: &Config) -> std::io::Result<bool> {
         if let Some(d) = p.parent() {
             std::fs::create_dir_all(d)?;
         }
-        std::fs::write(&p, lua)?;
+        write_atomic(&p, &lua)?;
         changed = true;
     }
     let main = main_config();
@@ -254,7 +264,7 @@ pub fn install(cfg: &Config) -> std::io::Result<bool> {
             std::fs::copy(&main, &backup)?;
         }
         let sep = if src.ends_with('\n') { "" } else { "\n" };
-        std::fs::write(&main, format!("{src}{sep}\n{INCLUDE}\n"))?;
+        write_atomic(&main, &format!("{src}{sep}\n{INCLUDE}\n"))?;
         changed = true;
     }
     if changed {
