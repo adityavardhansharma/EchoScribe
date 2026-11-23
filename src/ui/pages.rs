@@ -825,6 +825,7 @@ fn demo_count(rules: &[(bool, usize)]) -> usize {
 fn add_word(s: &mut Ui, tx: &mut Tx) {
     let w = s.word.text.trim().to_string();
     if w.is_empty() {
+        s.toast("Type the word as it should be spelled", false, tx);
         return;
     }
     let aliases: Vec<String> = s.alias.text.split(',').map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
