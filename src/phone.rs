@@ -164,10 +164,8 @@ fn handle(v: Value) {
                 .collect();
             let mut g = b();
             // A phone that went away ends its session.
-            if g.session.as_ref().is_some_and(|s| !list.iter().any(|p| p.id == s.device && p.online)) {
-                if let Some(s) = g.session.take() {
-                    drop(s.writer);
-                }
+            if g.session.as_ref().is_some_and(|s| !list.iter().any(|p| p.id == s.device && p.online)) && let Some(s) = g.session.take() {
+                drop(s.writer);
             }
             g.phones = list;
         }
