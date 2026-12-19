@@ -76,6 +76,8 @@ fn audio_rate(provider: &str) -> f64 {
     match provider {
         "deepgram" => 0.0043,
         "sarvam" => 0.006,
+        // $0.16/hour from January 2027 (a launch price of $0.06 runs until then).
+        "fish" => 0.0027,
         "groq" => 0.0007,
         "openrouter" => 0.003,
         _ => 0.0,

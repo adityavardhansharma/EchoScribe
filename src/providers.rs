@@ -1,4 +1,4 @@
-//! The cloud calls: transcription (Deepgram, Sarvam, Groq Whisper, OpenRouter audio models),
+//! The cloud calls: transcription (Deepgram, Sarvam, Fish Audio, Groq Whisper, OpenRouter audio models),
 //! cleanup through any OpenAI-compatible chat endpoint (Sarvam, Groq, OpenRouter), Sarvam's
 //! Hindi → Latin transliteration, key checks and OpenRouter's model list.
 
@@ -11,6 +11,7 @@ use crate::config::{Action, AppRule, Config, Personality, Rules};
 use crate::secrets;
 
 const SARVAM: &str = "https://api.sarvam.ai";
+const FISH_ASR: &str = "https://api.fish.audio/v1/asr";
 
 /// One agent for the whole process, so connections stay open between calls (no new TLS
 /// handshake per request).
@@ -23,6 +24,7 @@ fn host(provider: &str) -> &'static str {
     match provider {
         "deepgram" => "https://api.deepgram.com/",
         "sarvam" => "https://api.sarvam.ai/",
+        "fish" => "https://api.fish.audio/",
         "groq" => "https://api.groq.com/",
         "openrouter" => "https://openrouter.ai/",
         _ => "",
@@ -52,6 +54,7 @@ pub fn label(provider: &str) -> &'static str {
     match provider {
         "deepgram" => "Deepgram",
         "sarvam" => "Sarvam",
+        "fish" => "Fish Audio",
         "openrouter" => "OpenRouter",
         "groq" => "Groq",
         _ => "Custom",
@@ -142,17 +145,24 @@ pub fn transcribe(model: &str, pcm: &[i16], words: &[String]) -> Result<Heard, S
     let url = match provider {
         "deepgram" => "https://api.deepgram.com/v1/listen",
         "sarvam" => "https://api.sarvam.ai/speech-to-text",
+        "fish" => FISH_ASR,
         "groq" => "https://api.groq.com/openai/v1/audio/transcriptions",
         "openrouter" => "https://openrouter.ai/api/v1/chat/completions",
         _ => "",
     };
     let pending = (!url.is_empty()).then(|| {
-        let hints = if words.is_empty() || provider == "sarvam" { String::new() } else { format!(" + {} spelling hints", words.len().min(100)) };
+        let n = match provider {
+            "sarvam" => 0,
+            "fish" => fish_keyterms(words).len(),
+            _ => words.len().min(100),
+        };
+        let hints = if n == 0 { String::new() } else { format!(" + {n} spelling hints") };
         crate::netlog::start(provider, url, &format!("transcribe ({name})"), format!("{}{hints}", crate::netlog::audio(pcm.len())), Vec::new())
     });
     let r = match provider {
         "deepgram" => deepgram(name, pcm, words),
         "sarvam" => sarvam_stt(name, pcm),
+        "fish" => fish_stt(name, pcm, words),
         "groq" => whisper("groq", "https://api.groq.com/openai/v1/audio/transcriptions", name, pcm, words),
         "openrouter" => openrouter_audio(name, pcm, words),
         "local" => local_whisper(pcm),
@@ -301,6 +311,54 @@ fn sarvam_stt(name: &str, pcm: &[i16]) -> Result<Heard, String> {
     }
     langs.dedup();
     Ok(Heard::new(text, langs.join(", ")))
+}
+
+/// The words Fish Audio will take as `keyterms`. It refuses the whole request over one bad term,
+/// so anything outside its rules is left out: 128 terms, 50 characters and 8 words each, no
+/// commas, brackets or backslashes, no repeats by case, none that look like its own directives.
+fn fish_keyterms(words: &[String]) -> Vec<String> {
+    const DIRECTIVES: [&str; 6] = ["style:", "format:", "verbatim:", "tags:", "language hint:", "glossary:"];
+    // All terms together must fit 1024 tokens; two bytes a token is a safe guess for names.
+    let mut room = 2048usize;
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for w in words {
+        let w = w.split_whitespace().collect::<Vec<_>>().join(" ");
+        let low = w.to_lowercase();
+        let fits = !w.is_empty() && w.chars().count() <= 50 && w.split(' ').count() <= 8;
+        if !fits || w.chars().any(|c| c.is_control() || ",\\<>[]{}".contains(c)) || DIRECTIVES.iter().any(|d| low.starts_with(d)) || w.len() + 2 > room || !seen.insert(low) {
+            continue;
+        }
+        room -= w.len() + 2;
+        out.push(w);
+        if out.len() == 128 {
+            break;
+        }
+    }
+    out
+}
+
+fn fish_stt(name: &str, pcm: &[i16], words: &[String]) -> Result<Heard, String> {
+    let k = key("fish")?;
+    let wav = crate::audio::wav(pcm);
+    let send = |terms: &[String]| {
+        // Dictation is one person's words: no speaker markers, no [laughter] cues.
+        let mut form = Form::new().text("diarize", "false").text("tag_audio_events", "false");
+        for t in terms {
+            form = form.text("keyterms", t);
+        }
+        let (ct, body) = form.file("audio", "audio.wav", "audio/wav", &wav).finish();
+        // The model goes in a header; in the body it's ignored.
+        agent().post(FISH_ASR).set("Authorization", &format!("Bearer {k}")).set("model", name).set("Content-Type", &ct).send_bytes(&body).map_err(|e| err("fish", e))
+    };
+    let terms = fish_keyterms(words);
+    let resp = match send(&terms) {
+        // A dictionary entry it won't take mustn't cost you the dictation.
+        Err(e) if !terms.is_empty() && e.contains("error 400") && e.contains("keyterms") => send(&[]),
+        r => r,
+    }?;
+    let v: Value = resp.into_json().map_err(|e| e.to_string())?;
+    Ok(Heard::new(v["text"].as_str().unwrap_or("").trim().to_string(), v["language"].as_str().unwrap_or("").to_string()))
 }
 
 fn whisper(provider: &str, url: &str, name: &str, pcm: &[i16], words: &[String]) -> Result<Heard, String> {
@@ -620,6 +678,7 @@ pub fn verify(provider: &str, key: &str) -> Result<String, String> {
     let a = agent();
     let res = match provider {
         "deepgram" => a.get("https://api.deepgram.com/v1/projects").set("Authorization", &format!("Token {key}")).call(),
+        "fish" => a.get("https://api.fish.audio/apikey/self").set("Authorization", &format!("Bearer {key}")).call(),
         "groq" => a.get("https://api.groq.com/openai/v1/models").set("Authorization", &format!("Bearer {key}")).call(),
         "openrouter" => a.get("https://openrouter.ai/api/v1/key").set("Authorization", &format!("Bearer {key}")).call(),
         "sarvam" => a
@@ -657,4 +716,30 @@ pub fn openrouter_audio_models() -> Result<Vec<String>, String> {
         .unwrap_or_default();
     ids.sort();
     Ok(ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn terms(words: &[&str]) -> Vec<String> {
+        fish_keyterms(&words.iter().map(|w| w.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn fish_keyterms_leave_out_what_the_api_refuses() {
+        let long = "x".repeat(51);
+        assert_eq!(
+            terms(&["EchoScribe", "echoscribe", "Fish  Audio", "", "a, b", "Vec<u8>", "style: loud", &long, "a b c d e f g h i", "हिन्दी"]),
+            ["EchoScribe", "Fish Audio", "हिन्दी"]
+        );
+    }
+
+    #[test]
+    fn fish_keyterms_stay_within_the_limits() {
+        let many: Vec<String> = (0..300).map(|i| format!("w{i}")).collect();
+        assert_eq!(fish_keyterms(&many).len(), 128);
+        let wide: Vec<String> = (0..128).map(|i| format!("{i:0>50}")).collect();
+        assert!(fish_keyterms(&wide).iter().map(|w| w.len() + 2).sum::<usize>() <= 2048);
+    }
 }

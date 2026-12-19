@@ -6,7 +6,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 
-pub const PROVIDERS: [&str; 4] = ["deepgram", "sarvam", "openrouter", "groq"];
+pub const PROVIDERS: [&str; 5] = ["deepgram", "sarvam", "fish", "openrouter", "groq"];
 
 fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     static C: OnceLock<Mutex<HashMap<String, Option<String>>>> = OnceLock::new();

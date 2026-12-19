@@ -37,6 +37,7 @@ fn transcribers() -> Vec<(&'static str, &'static str, &'static str, &'static str
         ("deepgram/nova-3", "Multilingual, code-switching", "English + Hindi mixed", "~210 ms", "$0.0043/min"),
         ("deepgram/nova-3-medical", "Clinical vocabulary", "Domain terms", "~230 ms", "$0.0043/min"),
         ("sarvam/saaras:v4", "22 Indic languages, auto-detect", "Indic, Hinglish", "~390 ms", "₹30/hr"),
+        ("fish/transcribe-2-pro", "Auto-detects, takes your words as keyterms", "39 languages", "$0.16/hr", "$0.16/hr"),
         ("groq/whisper-large-v3-turbo", "Whisper on fast hardware", "Speed, 99 languages", "~150 ms", "$0.04/hr"),
         ("groq/whisper-large-v3", "Full Whisper", "Accuracy", "~300 ms", "$0.11/hr"),
     ]
@@ -231,11 +232,12 @@ fn provider_card(s: &Ui, _cx: &Cx<Ui>, p: &'static str) -> El {
     let caps = match p {
         "deepgram" => "nova-3 · keyterms · smart format",
         "sarvam" => "saaras:v4 · sarvam-105b · Hinglish",
+        "fish" => "transcribe-2-pro · keyterms",
         "openrouter" => "audio models · any chat model",
         _ => "whisper-large-v3-turbo · llama",
     };
     let role = match p {
-        "deepgram" => "Transcribe",
+        "deepgram" | "fish" => "Transcribe",
         "openrouter" => "Audio models · clean up",
         _ => "Transcribe · clean up",
     };
@@ -250,6 +252,7 @@ fn provider_card(s: &Ui, _cx: &Cx<Ui>, p: &'static str) -> El {
     let mono_letters = match p {
         "deepgram" => "Dg",
         "sarvam" => "Sv",
+        "fish" => "Fa",
         "openrouter" => "Or",
         _ => "Gq",
     };
@@ -430,7 +433,7 @@ pub fn models(s: &Ui, _cx: &Cx<Ui>) -> El {
 
     let detail: El = if s.node == "asr" {
         let mut list = panel(s, "asr-panel").w_full().py(8.0);
-        let providers_tabs = ["All", "Deepgram", "Sarvam", "OpenRouter", "Groq"];
+        let providers_tabs = ["All", "Deepgram", "Sarvam", "Fish Audio", "OpenRouter", "Groq"];
         list = list.child(
             row()
                 .px(20.0)
