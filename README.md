@@ -3,8 +3,8 @@
 Hold Right Ctrl, speak, it writes. Cloud dictation for Hyprland/Omarchy, built with
 [Rune](https://github.com/anomalyco/rune).
 
-- **Transcribe** with Deepgram (nova-3), Sarvam (saaras:v4), Groq Whisper, or any OpenRouter
-  model that accepts audio.
+- **Transcribe** with Deepgram (nova-3), Sarvam (saaras:v4), Fish Audio (transcribe-2-pro),
+  Groq Whisper, or any OpenRouter model that accepts audio.
 - **Clean up** every transcript the same way, whichever model heard it: Sarvam 105B by default,
   or Sarvam M, Groq Llama, Claude Haiku / Gemini Flash through OpenRouter, or off. Switch it per
   transcriber.
