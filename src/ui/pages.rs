@@ -45,10 +45,11 @@ fn transcribers() -> Vec<(&'static str, &'static str, &'static str, &'static str
 
 const OPENROUTER_SEED: [&str; 3] = ["google/gemini-2.5-flash", "mistralai/voxtral-small-24b-2507", "openai/gpt-4o-audio-preview"];
 
-pub const CLEANERS: [(&str, &str, &str); 6] = [
+pub const CLEANERS: [(&str, &str, &str); 7] = [
     ("sarvam/sarvam-105b-conversations", "Indic-aware, natural Hinglish", "~380 ms"),
     ("sarvam/sarvam-m", "Smaller, faster", "~220 ms"),
-    ("groq/llama-3.3-70b-versatile", "Fastest, English first", "~180 ms"),
+    ("groq/llama-3.1-8b-instant", "Ultra-fast light cleanup", "~90 ms"),
+    ("groq/llama-3.3-70b-versatile", "Fast, strong English", "~180 ms"),
     ("openrouter/anthropic/claude-haiku-4.5", "Careful with meaning and code", "~600 ms"),
     ("openrouter/google/gemini-2.5-flash", "Cheap, multilingual", "~500 ms"),
     ("off", "Type the raw transcript", "0 ms"),
@@ -576,7 +577,7 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
         ("r-hing", "Hindi as Hinglish", "Latin script, English words kept, for every model", r.hinglish, |s| s.cfg.cleanup.rules.hinglish ^= true),
     ];
     let mut style = row().key("style").w_full().flex_wrap().gap(10.0).items_stretch();
-    style = style.child(setting("preset-row", "Overall style", "How far cleanup may go from what you said", seg("preset", &["Verbatim", "Clean", "Formal", "Casual", "Code"], &s.cfg.cleanup.preset, |s: &mut Ui, v: &str| {
+    style = style.child(setting("preset-row", "Cleanup strength", "Light strips fillers and fixes punctuation without rewording what you said", seg("preset", &["Verbatim", "Light", "Balanced", "Polished"], s.cfg.cleanup.strength(), |s: &mut Ui, v: &str| {
         s.cfg.cleanup.preset = v.to_string();
         s.commit();
     })));
@@ -776,13 +777,13 @@ pub fn cleanup(s: &Ui, _cx: &Cx<Ui>) -> El {
         )
         .child(button_primary("add-word", "Add word", add_word));
 
-    let fz = s.cfg.fuzzy;
+    let fz = s.cfg.fuzzy.clamp(75, 98);
     let fuzzy = row()
         .gap(14.0)
         .items_center()
         .child(text("Match close words at").font(TextStyle::new(12.5, 400.0)).color(c("#8F8F97")))
-        .child(slider("fuzzy", (fz as f32 - 60.0) / 38.0, 180.0, |s: &mut Ui, t| {
-            let v = (60.0 + t * 38.0).round() as u8;
+        .child(slider("fuzzy", (fz as f32 - 75.0) / 23.0, 180.0, |s: &mut Ui, t| {
+            let v = (75.0 + t * 23.0).round() as u8;
             if v != s.cfg.fuzzy {
                 s.cfg.fuzzy = v;
                 s.commit();
@@ -888,6 +889,7 @@ pub fn hotkeys(s: &Ui, _cx: &Cx<Ui>) -> El {
     list = list.child(setting("a-cancel", "Cancel", "Drops the recording; nothing is typed", row().px(8.0).child(keycap("Esc", false, false))));
 
     let min = s.cfg.min_ms;
+    let tail = s.cfg.release_tail_ms.min(500);
     let cap = s.cfg.max_seconds;
     let feel = col().key("feel").w_full().max_w(520.0).gap(20.0)
         .child(col().gap(12.0).child(row().justify_between().child(text("Ignore taps under").font(body()).color(ink())).child(text(format!("{min} ms")).font(mono(12.5)).color(ink()))).child(slider("min-ms", (min as f32 - 100.0) / 900.0, 300.0, |s: &mut Ui, t| {
@@ -897,6 +899,18 @@ pub fn hotkeys(s: &Ui, _cx: &Cx<Ui>) -> El {
                 s.commit();
             }
         })))
+        .child(
+            col().gap(12.0)
+                .child(row().justify_between().child(text("Keep listening after release").font(body()).color(ink())).child(text(format!("{tail} ms")).font(mono(12.5)).color(ink())))
+                .child(slider("release-tail", tail as f32 / 500.0, 300.0, |s: &mut Ui, t| {
+                    let v = ((t * 500.0) / 20.0).round() as u32 * 20;
+                    if v != s.cfg.release_tail_ms {
+                        s.cfg.release_tail_ms = v;
+                        s.commit();
+                    }
+                }))
+                .child(text("Captures your final syllable as you lift the key; ends immediately if you press again.").font(small()).color(ink3()).wrap()),
+        )
         .child(col().gap(12.0).child(row().justify_between().child(text("Longest recording").font(body()).color(ink())).child(text(format!("{}:{:02}", cap / 60, cap % 60)).font(mono(12.5)).color(ink()))).child(slider("max-s", (cap as f32 - 30.0) / 570.0, 300.0, |s: &mut Ui, t| {
             let v = ((30.0 + t * 570.0) / 30.0).round() as u32 * 30;
             if v != s.cfg.max_seconds {

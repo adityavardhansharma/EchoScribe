@@ -96,5 +96,6 @@ mod tests {
     fn lists_and_emphasis() {
         let h = super::to_html("Plan:\n- **ship** it\n- test `x`\n\nDone.");
         assert_eq!(h, "<p>Plan:</p><ul><li><strong>ship</strong> it</li><li>test <code>x</code></li></ul><p>Done.</p>");
+        assert_eq!(super::to_plain("- **ship** `x`"), "• ship x");
     }
 }

@@ -51,7 +51,24 @@ pub fn run() -> Vec<Check> {
     v.push(Check {
         name: "Transcriber".into(),
         ok: Some(model_provider == "local" && crate::providers::local_available() || crate::secrets::has(model_provider)),
-        detail: format!("{} · {}", cfg.model, if model_provider == "local" || crate::secrets::has(model_provider) { "ready" } else { "no key for it" }),
+        detail: format!(
+            "{} · {}{}",
+            cfg.model,
+            if model_provider == "local" || crate::secrets::has(model_provider) { "ready" } else { "no key for it" },
+            if cfg.live_text && crate::live::supports(&cfg.model) { " · live streaming" } else { "" }
+        ),
+    });
+    v.push(Check {
+        name: "Capture & cleanup".into(),
+        ok: Some(true),
+        detail: format!(
+            "pre-roll {} · {} ms release tail · {} ({} · fuzzy {}%)",
+            if cfg.preroll { "on" } else { "off" },
+            cfg.release_tail_ms,
+            cfg.cleanup.engine,
+            cfg.cleanup.strength(),
+            cfg.fuzzy
+        ),
     });
     v.push(Check {
         name: "Local model".into(),
