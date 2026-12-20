@@ -382,6 +382,8 @@ pub struct Config {
     pub fuzzy: u8,
     pub overlay: Overlay,
     pub min_ms: u32,
+    /// Extra milliseconds to keep recording after releasing push-to-talk so the final syllable isn't clipped.
+    pub release_tail_ms: u32,
     pub max_seconds: u32,
     pub add_space: bool,
     pub restore_clipboard: bool,
@@ -510,6 +512,7 @@ impl Default for Config {
             fuzzy: 82,
             overlay: Overlay::default(),
             min_ms: 400,
+            release_tail_ms: 280,
             max_seconds: 120,
             add_space: false,
             restore_clipboard: true,

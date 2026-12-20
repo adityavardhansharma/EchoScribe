@@ -223,6 +223,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
     let mut settle: Option<Instant> = None;
     let mut cap_warned = false;
     let mut last_tap: Option<Instant> = None;
+    let mut tail_gate: Option<Arc<audio::TailGate>> = None;
     let mut failed: VecDeque<Failed> = VecDeque::new();
     let mut armed: Option<(Macro, Instant)> = None;
     let hooks = Arc::new(hooks);
@@ -270,10 +271,13 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
         let Some(cmd) = cmd else { continue };
 
         // Starts a recording; shared by every mode and source.
-        let begin = |mode: Mode, mut model: String, locked: bool, source: Option<Box<dyn std::io::Read + Send>>, phase: &mut Phase, live: &mut Option<Rec>, settle: &mut Option<Instant>, cfg: &Config| {
+        let begin = |mode: Mode, mut model: String, locked: bool, source: Option<Box<dyn std::io::Read + Send>>, phase: &mut Phase, live: &mut Option<Rec>, settle: &mut Option<Instant>, tail_gate: &mut Option<Arc<audio::TailGate>>, cfg: &Config| {
             if !cfg.enabled {
                 output::notify("Dictation is off", "Turn it on in EchoScribe settings.");
                 return;
+            }
+            if let Some(g) = tail_gate.take() {
+                g.cancel();
             }
             let app = context::active_app();
             write_last_app(&app);
@@ -287,11 +291,6 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 model = cfg.indic_model.clone();
             }
             let code = cfg.code_for(&rule) && matches!(mode, Mode::Dictate | Mode::Write);
-            let dev: Arc<Mutex<Vec<String>>> = Default::default();
-            if code {
-                let (d2, dirs) = (dev.clone(), cfg.project_dirs.clone());
-                std::thread::spawn(move || *d2.lock().unwrap() = context::dev_terms(&dirs));
-            }
             // "Phone" picked as the microphone: EchoConnect streams it.
             let mut source = source;
             let mut from_phone = source.is_some();
@@ -309,14 +308,6 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
             }
             if rule.local_only {
                 model = "local/whisper".into();
-            }
-            providers::warm(providers::provider_of(&model));
-            providers::warm(providers::provider_of(&cfg.cleanup.engine));
-            providers::warm(providers::provider_of(&cfg.assistant));
-            let screen: Arc<Mutex<Vec<String>>> = Default::default();
-            if cfg.screen_context && mode == Mode::Dictate {
-                let s2 = screen.clone();
-                std::thread::spawn(move || *s2.lock().unwrap() = context::screen_terms());
             }
             let levels = hooks.clone();
             let started = Instant::now();
@@ -347,6 +338,20 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     if cfg.sounds {
                         audio::blip("start");
                     }
+                    // Start background helpers only after the mic is already capturing.
+                    providers::warm(providers::provider_of(&model));
+                    providers::warm(providers::provider_of(&cfg.cleanup.engine));
+                    providers::warm(providers::provider_of(&cfg.assistant));
+                    let dev: Arc<Mutex<Vec<String>>> = Default::default();
+                    if code {
+                        let (d2, dirs) = (dev.clone(), cfg.project_dirs.clone());
+                        std::thread::spawn(move || *d2.lock().unwrap() = context::dev_terms(&dirs));
+                    }
+                    let screen: Arc<Mutex<Vec<String>>> = Default::default();
+                    if cfg.screen_context && mode == Mode::Dictate {
+                        let s2 = screen.clone();
+                        std::thread::spawn(move || *s2.lock().unwrap() = context::screen_terms());
+                    }
                     let r = Rec { rec, model, since: started, ctx: Ctx { app, rule, persona, mode, selection: String::new(), caret: None, screen, spec, code, dev }, locked, stream, paused: false, phone: from_phone };
                     set(listening(&r, false), phase);
                     *live = Some(r);
@@ -359,18 +364,15 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
             }
         };
 
-        // Stops the recording and hands it to a worker.
-        let finish = |r: Rec, phase: &mut Phase, cfg: &Config, last_tap: &mut Option<Instant>| {
+        // Stops the recording and hands it to a worker (with a post-release tail so the final word isn't clipped).
+        let finish = |r: Rec, is_cap: bool, phase: &mut Phase, cfg: &Config, last_tap: &mut Option<Instant>, tail_gate: &mut Option<Arc<audio::TailGate>>| {
             let held = r.since.elapsed();
-            if r.phone {
-                phone::release();
-            }
             audio::set_paused(false);
-            let mut pcm = r.rec.stop();
-            if cfg.sounds {
-                audio::blip("stop");
-            }
-            if held.as_millis() < cfg.min_ms as u128 || pcm.len() < (audio::RATE / 5) as usize {
+            if held.as_millis() < cfg.min_ms as u128 {
+                if r.phone {
+                    phone::release();
+                }
+                r.rec.cancel();
                 if r.ctx.mode == Mode::Dictate {
                     *last_tap = Some(Instant::now());
                 }
@@ -378,22 +380,42 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 set(Phase::Idle, phase);
                 return;
             }
-            // Silence in, invented text out: never send a clip with no speech, and send only
-            // the part with speech in it.
-            if cfg.silence_guard && r.stream.is_none() {
-                if !audio::has_speech(&pcm) {
-                    applog::info(format!("skipped {:.1} s with no speech", audio::seconds(&pcm)));
-                    set(Phase::Notice("Didn't hear any speech".into()), phase);
-                    return;
-                }
-                pcm = audio::trim_silence(&pcm);
-            }
-            if cfg.whisper_boost {
-                audio::boost(&mut pcm);
+            if cfg.sounds {
+                audio::blip("stop");
             }
             set(Phase::Transcribing { model: r.model.clone() }, phase);
+            let gate = audio::TailGate::new();
+            *tail_gate = Some(gate.clone());
+            let tail_ms = if is_cap { 0 } else { cfg.release_tail_ms.min(800) };
             let (cfg2, me2) = (cfg.clone(), me.clone());
             std::thread::spawn(move || {
+                let is_phone = r.phone;
+                let mut pcm = r.rec.stop_with_tail(tail_ms, Some(&gate), move || {
+                    if is_phone {
+                        phone::release();
+                    }
+                });
+                if pcm.len() < (audio::RATE / 5) as usize {
+                    drop(r.stream.map(|s| Arc::try_unwrap(s).ok().map(Stream::finish)));
+                    let _ = me2.send(Cmd::Report(Phase::Idle));
+                    return;
+                }
+                // Silence in, invented text out: never send a clip with no speech, and send only
+                // the part with speech in it. Keep the audio for Retry in case it was a whisper.
+                if cfg2.silence_guard && r.stream.is_none() {
+                    if !audio::has_speech(&pcm) {
+                        applog::info(format!("skipped {:.1} s with no speech", audio::seconds(&pcm)));
+                        let _ = me2.send(Cmd::Keep(Box::new(Failed { pcm, model: r.model.clone(), ctx: r.ctx.clone() })));
+                        let _ = me2.send(Cmd::Report(Phase::Notice("Didn't hear any speech · Retry keeps the audio".into())));
+                        return;
+                    }
+                    pcm = audio::trim_silence(&pcm);
+                }
+                if cfg2.whisper_boost {
+                    audio::boost(&mut pcm);
+                } else {
+                    audio::normalize_quiet(&mut pcm);
+                }
                 let streamed = r.stream.and_then(|s| Arc::try_unwrap(s).ok()).and_then(Stream::finish);
                 let res = process(&cfg2, &r.model, &pcm, &r.ctx, streamed, &me2);
                 if res.is_err() {
@@ -426,14 +448,14 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 let model = model.unwrap_or_else(|| cfg.model_for_slot(slot.as_deref().unwrap_or("")));
                 let locked = last_tap.is_some_and(|t| t.elapsed() < Duration::from_millis(500));
                 last_tap = None;
-                begin(Mode::Dictate, model, locked, None, &mut phase, &mut live, &mut settle, &cfg);
+                begin(Mode::Dictate, model, locked, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                 cap_warned = false;
                 // Read the caret now; recording is already running.
                 if cfg.caret_context {
                     let caret = a11y::caret();
                     if caret.as_ref().is_some_and(|c| c.password) {
                         if let Some(r) = live.take() {
-                            drop(r.rec.stop());
+                            r.rec.cancel();
                         }
                         set(Phase::Error("That's a password field. Not dictating into it.".into()), &mut phase);
                         settle = Some(Instant::now() + Duration::from_secs(2));
@@ -446,20 +468,20 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
             }
             Cmd::Toggle { model, slot } => {
                 if let Some(r) = live.take() {
-                    finish(r, &mut phase, &cfg, &mut last_tap);
+                    finish(r, false, &mut phase, &cfg, &mut last_tap, &mut tail_gate);
                 } else {
                     let model = model.unwrap_or_else(|| cfg.model_for_slot(slot.as_deref().unwrap_or("")));
-                    begin(Mode::Dictate, model, false, None, &mut phase, &mut live, &mut settle, &cfg);
+                    begin(Mode::Dictate, model, false, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                     cap_warned = false;
                 }
             }
             Cmd::Note | Cmd::Long => {
                 if let Some(r) = live.take() {
-                    finish(r, &mut phase, &cfg, &mut last_tap);
+                    finish(r, false, &mut phase, &cfg, &mut last_tap, &mut tail_gate);
                 } else {
                     let mode = if matches!(cmd, Cmd::Note) { Mode::Note } else { Mode::Long };
                     let model = cfg.model.clone();
-                    begin(mode, model, true, None, &mut phase, &mut live, &mut settle, &cfg);
+                    begin(mode, model, true, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                     cap_warned = false;
                 }
             }
@@ -472,7 +494,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     continue;
                 }
                 let model = cfg.model.clone();
-                begin(Mode::Template(id), model, true, None, &mut phase, &mut live, &mut settle, &cfg);
+                begin(Mode::Template(id), model, true, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                 cap_warned = false;
             }
             Cmd::Remote { reader, mode } => {
@@ -485,7 +507,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     _ => Mode::Dictate,
                 };
                 let model = cfg.model.clone();
-                begin(m.clone(), model, true, Some(reader), &mut phase, &mut live, &mut settle, &cfg);
+                begin(m.clone(), model, true, Some(reader), &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                 cap_warned = false;
                 // Edit from the phone: change what's selected on the laptop.
                 if m == Mode::Write {
@@ -506,14 +528,14 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     continue;
                 }
                 let model = cfg.model.clone();
-                begin(Mode::Write, model, false, None, &mut phase, &mut live, &mut settle, &cfg);
+                begin(Mode::Write, model, false, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                 cap_warned = false;
                 let Some(group) = live.as_ref().map(|r| r.ctx.rule.group.clone()) else { continue };
                 // The recording is already running; now read what's selected.
                 let sel = context::selected_text(&group);
                 if sel.trim().is_empty() && !cfg.write_mode {
                     if let Some(r) = live.take() {
-                        drop(r.rec.stop());
+                        r.rec.cancel();
                     }
                     set(Phase::Error("Select some text first".into()), &mut phase);
                     settle = Some(Instant::now() + Duration::from_secs(2));
@@ -547,7 +569,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     continue;
                 }
                 if let Some(r) = live.take() {
-                    finish(r, &mut phase, &cfg, &mut last_tap);
+                    finish(r, is_cap, &mut phase, &cfg, &mut last_tap, &mut tail_gate);
                 }
             }
             Cmd::Retry => {
@@ -749,12 +771,15 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 }
             }
             Cmd::Cancel => {
+                if let Some(g) = tail_gate.take() {
+                    g.cancel();
+                }
                 if live.as_ref().is_some_and(|r| r.phone) {
                     phone::release();
                 }
                 audio::set_paused(false);
                 if let Some(r) = live.take() {
-                    drop(r.rec.stop());
+                    r.rec.cancel();
                 }
                 armed = None;
                 set(Phase::Idle, &mut phase);

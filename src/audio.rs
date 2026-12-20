@@ -13,8 +13,36 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Wakes a post-release tail wait early when the user immediately starts a new dictation.
+#[derive(Default)]
+pub struct TailGate {
+    cancelled: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl TailGate {
+    pub fn new() -> Arc<TailGate> {
+        Arc::new(TailGate::default())
+    }
+
+    pub fn cancel(&self) {
+        *self.cancelled.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+
+    fn wait_slice(&self, dur: Duration) -> bool {
+        let g = self.cancelled.lock().unwrap();
+        if *g {
+            return true;
+        }
+        let (g, _) = self.cv.wait_timeout(g, dur).unwrap();
+        *g
+    }
+}
 
 pub const RATE: u32 = 16_000;
 const PREROLL_SAMPLES: usize = (RATE as usize) * 6 / 10;
@@ -172,7 +200,8 @@ fn spawn_capture() -> std::io::Result<Child> {
 fn spawn_capture_from(mic: &str) -> std::io::Result<Child> {
     // `--raw`: piped to stdout without it, pw-record 1.6 writes a `.snd` container (a header,
     // then big-endian samples), which read as little-endian PCM is full-scale noise.
-    let mut args: Vec<&str> = vec!["--raw", "--rate", "16000", "--channels", "1", "--format", "s16"];
+    // `--latency 20ms`: overrides pw-record's 100 ms default so samples flush promptly on release.
+    let mut args: Vec<&str> = vec!["--raw", "--latency", "20ms", "--rate", "16000", "--channels", "1", "--format", "s16"];
     if !mic.is_empty() {
         args.extend(["--target", mic]);
     }
@@ -212,6 +241,7 @@ pub fn set_preroll(on: bool) {
         }
         let Ok(mut child) = spawn_capture() else { return };
         let Some(out) = child.stdout.take() else { return };
+        let pid = child.id();
         let p = PREROLL.get_or_init(|| Arc::new(Preroll { ring: Mutex::new(VecDeque::new()), active: Mutex::new(None), child: Mutex::new(None) })).clone();
         *p.child.lock().unwrap() = Some(child);
         std::thread::Builder::new()
@@ -230,6 +260,14 @@ pub fn set_preroll(on: bool) {
                     }
                     true
                 });
+                // Clear dead child handle if this capture exited unexpectedly (e.g. USB mic unplugged)
+                // so `preroll_running()` accurately reports false and future recordings fall back cleanly.
+                let mut guard = p.child.lock().unwrap();
+                if guard.as_ref().is_some_and(|c| c.id() == pid) {
+                    if let Some(mut c) = guard.take() {
+                        let _ = c.wait();
+                    }
+                }
             })
             .ok();
     } else if let Some(p) = PREROLL.get() {
@@ -248,7 +286,16 @@ pub fn preroll_running() -> bool {
 // ---------------------------------------------------------------- recorder
 
 enum Source {
-    Own { child: Arc<Mutex<Option<Child>>>, reader: Option<JoinHandle<Vec<i16>>>, stopped: Arc<AtomicBool> },
+    Own {
+        child: Arc<Mutex<Option<Child>>>,
+        reader: Option<JoinHandle<Vec<i16>>>,
+        /// Graceful shutdown: don't restart capture or fire `on_cap`, but keep draining the pipe to EOF.
+        finishing: Arc<AtomicBool>,
+        /// Hard cancel: exit `pump()` immediately without draining.
+        abort: Arc<AtomicBool>,
+        /// Set once the reader has finished (e.g. phone hung up or cap hit).
+        ended: Arc<AtomicBool>,
+    },
     Preroll,
 }
 
@@ -279,6 +326,12 @@ impl Recorder {
             remote: false,
         };
         if let Some(p) = PREROLL.get().filter(|_| preroll_running()) {
+            // If a previous recording's release tail is draining right now, give it a moment
+            // to collect its samples before attaching the new sink.
+            let wait_until = Instant::now() + Duration::from_millis(80);
+            while p.active.lock().unwrap().is_some() && Instant::now() < wait_until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             let lead: Vec<i16> = p.ring.lock().unwrap().iter().copied().collect();
             if let Some(f) = &sink.on_pcm {
                 f(&lead);
@@ -306,58 +359,132 @@ impl Recorder {
     }
 
     fn with_reader(src: impl Read + Send + 'static, mut sink: Sink, child: Option<Child>) -> Recorder {
-        let stopped = Arc::new(AtomicBool::new(false));
-        let st = stopped.clone();
+        let finishing = Arc::new(AtomicBool::new(false));
+        let abort = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
+        let (fin, ab, en) = (finishing.clone(), abort.clone(), ended.clone());
         let own_capture = child.is_some();
         let child = Arc::new(Mutex::new(child));
         let ch = child.clone();
         let reader = std::thread::spawn(move || {
             let mut capped = false;
             pump(src, |pcm| {
-                let more = !st.load(Ordering::Relaxed) && !sink.feed(pcm);
-                capped = !more && !st.load(Ordering::Relaxed);
-                more
+                if ab.load(Ordering::Relaxed) {
+                    return false;
+                }
+                let hit_cap = sink.feed(pcm);
+                if hit_cap {
+                    capped = true;
+                    return false;
+                }
+                true
             });
             // Our capture died mid-recording (a USB mic unplugged): carry on with the default
-            // input, up to twice.
+            // input, up to twice. Never restart once graceful shutdown or cancel began.
             let mut restarts = 0;
-            while own_capture && !capped && !st.load(Ordering::Relaxed) && restarts < 2 {
+            while own_capture && !capped && !fin.load(Ordering::Relaxed) && !ab.load(Ordering::Relaxed) && restarts < 2 {
                 restarts += 1;
                 crate::applog::warn("microphone capture ended mid-recording; switching to the default input");
                 let Ok(mut c) = spawn_capture_from("") else { break };
                 let Some(out) = c.stdout.take() else { break };
                 *ch.lock().unwrap() = Some(c);
                 pump(out, |pcm| {
-                    let more = !st.load(Ordering::Relaxed) && !sink.feed(pcm);
-                    capped = !more && !st.load(Ordering::Relaxed);
-                    more
+                    if ab.load(Ordering::Relaxed) {
+                        return false;
+                    }
+                    let hit_cap = sink.feed(pcm);
+                    if hit_cap {
+                        capped = true;
+                        return false;
+                    }
+                    true
                 });
             }
+            en.store(true, Ordering::Relaxed);
             // The source ended on its own (a phone hung up): treat it as the stop.
-            if !st.load(Ordering::Relaxed) && let Some(f) = sink.on_cap.take() {
+            if !fin.load(Ordering::Relaxed) && !ab.load(Ordering::Relaxed) && let Some(f) = sink.on_cap.take() {
                 f();
             }
             sink.samples
         });
-        Recorder { source: Source::Own { child, reader: Some(reader), stopped } }
+        Recorder { source: Source::Own { child, reader: Some(reader), finishing, abort, ended } }
     }
 
-    /// Stops and returns the PCM so far.
-    pub fn stop(mut self) -> Vec<i16> {
-        self.halt()
+    /// Waits up to `tail_ms` so the final syllable after lifting a push-to-talk key is captured,
+    /// runs `before_drain` (e.g. releasing a phone mic), then shuts capture down gracefully so
+    /// every sample buffered in PipeWire and the pipe is drained rather than discarded.
+    /// Returns early from the tail wait if `gate` is cancelled or the stream already ended.
+    pub fn stop_with_tail(mut self, tail_ms: u32, gate: Option<&TailGate>, before_drain: impl FnOnce()) -> Vec<i16> {
+        if tail_ms > 0 {
+            let deadline = Instant::now() + Duration::from_millis(tail_ms as u64);
+            while Instant::now() < deadline {
+                if let Source::Own { ended, .. } = &self.source && ended.load(Ordering::Relaxed) {
+                    break;
+                }
+                let rem = deadline.saturating_duration_since(Instant::now());
+                let slice = rem.min(Duration::from_millis(25));
+                if let Some(g) = gate {
+                    if g.wait_slice(slice) {
+                        break;
+                    }
+                } else {
+                    std::thread::sleep(slice);
+                }
+            }
+        }
+        before_drain();
+        self.drain()
     }
 
-    fn halt(&mut self) -> Vec<i16> {
+    /// Stops immediately and discards buffered audio (cancel, short tap, password field).
+    pub fn cancel(mut self) {
+        self.abort_now();
+    }
+
+    /// Graceful stop: signals the capture child with SIGTERM, waits briefly for it to flush
+    /// stdout and exit (falling back to SIGKILL only if it refuses), and joins the reader after
+    /// it drains the pipe to EOF.
+    fn drain(&mut self) -> Vec<i16> {
         match &mut self.source {
             Source::Preroll => PREROLL.get().and_then(|p| p.active.lock().unwrap().take()).map(|s| s.samples).unwrap_or_default(),
-            Source::Own { child, reader, stopped } => {
-                stopped.store(true, Ordering::Relaxed);
+            Source::Own { child, reader, finishing, .. } => {
+                finishing.store(true, Ordering::Relaxed);
                 if let Some(c) = child.lock().unwrap().as_mut() {
-                    let _ = Command::new("kill").args(["-TERM", &c.id().to_string()]).status();
+                    let _ = Command::new("kill").args(["-TERM", &c.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                    let wait_until = Instant::now() + Duration::from_millis(300);
+                    let mut exited = false;
+                    while Instant::now() < wait_until {
+                        if matches!(c.try_wait(), Ok(Some(_))) {
+                            exited = true;
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    if !exited {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                    }
+                }
+                reader.take().and_then(|r| r.join().ok()).unwrap_or_default()
+            }
+        }
+    }
+
+    fn abort_now(&mut self) {
+        match &mut self.source {
+            Source::Preroll => {
+                if let Some(p) = PREROLL.get() {
+                    let _ = p.active.lock().unwrap().take();
+                }
+            }
+            Source::Own { child, reader, finishing, abort, .. } => {
+                finishing.store(true, Ordering::Relaxed);
+                abort.store(true, Ordering::Relaxed);
+                if let Some(c) = child.lock().unwrap().as_mut() {
                     let _ = c.kill();
                     let _ = c.wait();
                 }
-                reader.take().and_then(|r| r.join().ok()).unwrap_or_default()
+                let _ = reader.take().and_then(|r| r.join().ok());
             }
         }
     }
@@ -370,7 +497,7 @@ impl Drop for Recorder {
             Source::Preroll => PREROLL.get().is_some_and(|p| p.active.lock().unwrap().is_some()),
         };
         if live {
-            self.halt();
+            self.abort_now();
         }
     }
 }
@@ -380,31 +507,48 @@ fn frames(pcm: &[i16]) -> Vec<f32> {
     pcm.chunks(RATE as usize / 50).map(|f| (f.iter().map(|&s| (s as f32).powi(2)).sum::<f32>() / f.len().max(1) as f32).sqrt()).collect()
 }
 
-/// The speech threshold for a clip: well above its own noise floor, never below a whisper.
+/// Estimates ambient noise floor from the 5th-percentile frame energy, capped so continuous
+/// speech (where even the quietest frames contain voice) can never inflate the floor above speech.
 fn threshold(e: &[f32]) -> f32 {
     let mut sorted = e.to_vec();
     sorted.sort_by(|a, b| a.total_cmp(b));
-    let floor = sorted.get(sorted.len() / 10).copied().unwrap_or(0.0);
-    (floor * 3.0).max(180.0)
+    let floor = sorted.get(sorted.len() / 20).copied().unwrap_or(0.0).min(350.0);
+    (floor * 2.2).max(150.0)
 }
 
-/// Whether a clip holds any speech at all (at least 120 ms above the threshold). Silence sent
-/// to a transcriber comes back as invented text ("Thank you.").
+/// Any 20 ms frame above this RMS (~-34 dBFS) is unambiguously louder than room tone.
+const ABS_SPEECH_RMS: f32 = 650.0;
+
+fn is_speech_frame(rms: f32, th: f32) -> bool {
+    rms > th || rms > ABS_SPEECH_RMS
+}
+
+/// Whether a clip holds any speech at all (at least 80 ms above threshold, or 60 ms clearly loud).
+/// Silence sent to a transcriber comes back as invented text ("Thank you.").
 pub fn has_speech(pcm: &[i16]) -> bool {
     let e = frames(pcm);
+    if e.is_empty() {
+        return false;
+    }
     let th = threshold(&e);
-    e.iter().filter(|x| **x > th).count() >= 6
+    let active = e.iter().filter(|x| is_speech_frame(**x, th)).count();
+    let loud = e.iter().filter(|x| **x > ABS_SPEECH_RMS).count();
+    active >= 4 || loud >= 3
 }
 
-/// Cuts leading and trailing silence, keeping 250 ms either side of the speech.
+/// Cuts leading and trailing silence, keeping 300 ms before the onset and 380 ms after the
+/// last speech frame so soft trailing consonants ("s", "t", "f") are never clipped.
 pub fn trim_silence(pcm: &[i16]) -> Vec<i16> {
     let e = frames(pcm);
     let th = threshold(&e);
-    let (Some(first), Some(last)) = (e.iter().position(|x| *x > th), e.iter().rposition(|x| *x > th)) else { return pcm.to_vec() };
+    let (Some(first), Some(last)) = (e.iter().position(|x| is_speech_frame(*x, th)), e.iter().rposition(|x| is_speech_frame(*x, th))) else {
+        return pcm.to_vec();
+    };
     let frame = RATE as usize / 50;
-    let pad = RATE as usize / 4;
-    let start = (first * frame).saturating_sub(pad);
-    let end = ((last + 1) * frame + pad).min(pcm.len());
+    let lead_pad = (RATE as usize * 30) / 100;
+    let trail_pad = (RATE as usize * 38) / 100;
+    let start = (first * frame).saturating_sub(lead_pad);
+    let end = ((last + 1) * frame + trail_pad).min(pcm.len());
     pcm[start..end].to_vec()
 }
 
@@ -412,15 +556,46 @@ pub fn seconds(pcm: &[i16]) -> f32 {
     pcm.len() as f32 / RATE as f32
 }
 
-/// Lifts quiet speech: scales so the loudest sample sits near -3 dBFS, at most 8×.
-pub fn boost(pcm: &mut [i16]) {
-    let peak = pcm.iter().map(|s| (*s as i32).unsigned_abs()).max().unwrap_or(0).max(1) as f32;
-    let gain = (23_000.0 / peak).clamp(1.0, 8.0);
-    if gain > 1.05 {
-        for s in pcm.iter_mut() {
-            *s = (*s as f32 * gain).clamp(-32768.0, 32767.0) as i16;
-        }
+/// Scales quiet audio using the 99th-percentile sample (so a single key-click doesn't defeat gain)
+/// with a soft limiter above 28,000 to avoid harsh digital clipping.
+fn apply_gain(pcm: &mut [i16], target: f32, max_gain: f32) {
+    if pcm.is_empty() {
+        return;
     }
+    let mut abs: Vec<u16> = pcm.iter().step_by(4).map(|&s| (s as i32).unsigned_abs().min(32768) as u16).collect();
+    if abs.is_empty() {
+        return;
+    }
+    let idx = (abs.len() * 99 / 100).min(abs.len() - 1);
+    let (_, p99, _) = abs.select_nth_unstable(idx);
+    let ref_level = (*p99 as f32).max(1.0);
+    let gain = (target / ref_level).clamp(1.0, max_gain);
+    if gain <= 1.05 {
+        return;
+    }
+    const KNEE: f32 = 28_000.0;
+    const CEIL: f32 = 32_767.0;
+    let headroom = CEIL - KNEE;
+    for s in pcm.iter_mut() {
+        let x = *s as f32 * gain;
+        let out = if x.abs() <= KNEE {
+            x
+        } else {
+            let over = (x.abs() - KNEE) / headroom;
+            x.signum() * (KNEE + headroom * over.tanh())
+        };
+        *s = out.clamp(-32768.0, 32767.0) as i16;
+    }
+}
+
+/// Lifts quiet speech (whisper mode): scales 99th-percentile level near -3 dBFS, up to 8×.
+pub fn boost(pcm: &mut [i16]) {
+    apply_gain(pcm, 22_000.0, 8.0);
+}
+
+/// Gentle automatic gain for very quiet mics even when whisper mode is off (capped at 3×).
+pub fn normalize_quiet(pcm: &mut [i16]) {
+    apply_gain(pcm, 10_000.0, 3.0);
 }
 
 /// 16-bit mono WAV bytes.
@@ -495,10 +670,53 @@ pub fn play_wav(bytes: &[u8]) {
 
 #[cfg(test)]
 mod tidy_tests {
+    use super::*;
+
     #[test]
     fn device_names_lose_their_plumbing() {
-        assert_eq!(super::tidy("Ryzen HD Audio Controller Analog Stereo"), "Ryzen HD Audio");
-        assert_eq!(super::tidy("Blue Yeti Analog Stereo"), "Blue Yeti");
-        assert_eq!(super::tidy("Stereo"), "Stereo");
+        assert_eq!(tidy("Ryzen HD Audio Controller Analog Stereo"), "Ryzen HD Audio");
+        assert_eq!(tidy("Blue Yeti Analog Stereo"), "Blue Yeti");
+        assert_eq!(tidy("Stereo"), "Stereo");
+    }
+
+    #[test]
+    fn continuous_speech_is_never_rejected_as_silence() {
+        // Constant speech RMS ~1500 across the whole clip (previously p10*3 = 4500 rejected it!).
+        let pcm: Vec<i16> = (0..RATE as usize * 3).map(|i| if i % 2 == 0 { 1500 } else { -1500 }).collect();
+        assert!(has_speech(&pcm));
+    }
+
+    #[test]
+    fn speech_over_fan_hum_is_detected() {
+        // 1s of fan noise (RMS 240), 0.5s of moderate speech (RMS 700), 1s of fan noise.
+        let mut pcm = Vec::new();
+        for i in 0..RATE as usize {
+            pcm.push(if i % 2 == 0 { 240 } else { -240 });
+        }
+        for i in 0..(RATE as usize / 2) {
+            pcm.push(if i % 2 == 0 { 700 } else { -700 });
+        }
+        for i in 0..RATE as usize {
+            pcm.push(if i % 2 == 0 { 240 } else { -240 });
+        }
+        assert!(has_speech(&pcm));
+        let trimmed = trim_silence(&pcm);
+        // Should keep speech (0.5s) + 0.30s lead + 0.38s trail ≈ 1.18s (not chop speech, and shorter than 2.5s).
+        assert!(trimmed.len() > RATE as usize && trimmed.len() < pcm.len());
+    }
+
+    #[test]
+    fn pure_silence_is_rejected() {
+        let quiet: Vec<i16> = vec![10; RATE as usize * 2];
+        assert!(!has_speech(&quiet));
+    }
+
+    #[test]
+    fn boost_ignores_single_key_click() {
+        let mut pcm = vec![1200i16; RATE as usize];
+        pcm[10] = 30_000; // loud key click
+        boost(&mut pcm);
+        // Normal speech samples should still be lifted significantly despite the single click.
+        assert!(pcm[5000] > 6000);
     }
 }
