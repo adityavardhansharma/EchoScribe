@@ -458,9 +458,11 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 last_tap = None;
                 begin(Mode::Dictate, model, locked, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                 cap_warned = false;
-                // Read the caret now; recording is already running.
+                // Read the caret now; recording is already running. Ignore stale AT-SPI focus
+                // belonging to a different app than Hyprland's active window.
                 if cfg.caret_context {
-                    let caret = a11y::caret();
+                    let active_class = live.as_ref().map(|r| r.ctx.app.class.clone()).unwrap_or_default();
+                    let caret = a11y::caret().filter(|c| c.matches_window(&active_class));
                     if caret.as_ref().is_some_and(|c| c.password) {
                         if let Some(r) = live.take() {
                             r.rec.cancel();

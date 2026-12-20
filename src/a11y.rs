@@ -23,6 +23,21 @@ pub struct Caret {
     pub password: bool,
     /// Focus is on a whole window or the desktop, not a control: there's nowhere to type.
     pub nowhere: bool,
+    /// AT-SPI application name that owns this element, used to reject stale focus from another window.
+    pub app: String,
+}
+
+impl Caret {
+    /// True if this caret plausibly belongs to the focused Hyprland window class.
+    pub fn matches_window(&self, hypr_class: &str) -> bool {
+        let norm = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect::<String>();
+        let (a, h) = (norm(&self.app), norm(hypr_class));
+        if a.is_empty() || h.is_empty() {
+            return true;
+        }
+        let h_tail = norm(hypr_class.rsplit('.').next().unwrap_or(hypr_class));
+        a.contains(&h) || h.contains(&a) || (!h_tail.is_empty() && (a.contains(&h_tail) || h_tail.contains(&a)))
+    }
 }
 
 type Reply = Sender<Option<Caret>>;
@@ -53,8 +68,13 @@ pub fn start() {
                     let mut events = std::pin::pin!(events);
                     while let Some(ev) = events.next().await {
                         let Ok(ev) = ev else { continue };
-                        if let Ok(e) = StateChangedEvent::try_from(ev) && e.state == State::Focused && e.enabled {
-                            *f2.lock().unwrap() = Some(e.item);
+                        if let Ok(e) = StateChangedEvent::try_from(ev) && e.state == State::Focused {
+                            let mut guard = f2.lock().unwrap();
+                            if e.enabled {
+                                *guard = Some(e.item);
+                            } else if guard.as_ref() == Some(&e.item) {
+                                *guard = None;
+                            }
                         }
                     }
                 };
@@ -86,18 +106,30 @@ pub fn start() {
 
 async fn read(conn: &atspi::zbus::Connection, item: &ObjectRefOwned) -> Option<Caret> {
     let acc = item.as_accessible_proxy(conn).await.ok()?;
+    // Verify the tracked element is still focused; switching to an Electron/Wayland window that
+    // doesn't emit AT-SPI events otherwise leaves us reading the previous app's caret.
+    if let Ok(state) = acc.get_state().await && !state.contains(State::Focused) {
+        return None;
+    }
+    let app = match acc.get_application().await {
+        Ok(app_ref) => match app_ref.as_accessible_proxy(conn).await {
+            Ok(proxy) => proxy.name().await.unwrap_or_default(),
+            Err(_) => String::new(),
+        },
+        Err(_) => String::new(),
+    };
     let role = acc.get_role().await.ok();
     if role == Some(Role::PasswordText) {
-        return Some(Caret { before: String::new(), password: true, nowhere: false });
+        return Some(Caret { before: String::new(), password: true, nowhere: false, app });
     }
     let container = matches!(role, Some(Role::Frame | Role::Window | Role::DesktopFrame | Role::Application));
     let Ok(text) = acc.proxies().await.ok()?.text().await else {
-        return Some(Caret { before: String::new(), password: false, nowhere: container });
+        return Some(Caret { before: String::new(), password: false, nowhere: container, app });
     };
     let off = text.caret_offset().await.ok()?;
     let start = (off - 300).max(0);
     let before = text.get_text(start, off).await.ok()?;
-    Some(Caret { before, password: false, nowhere: false })
+    Some(Caret { before, password: false, nowhere: false, app })
 }
 
 /// The caret's surroundings in the focused field, or `None` if the app doesn't say.
@@ -149,5 +181,14 @@ mod tests {
         assert_eq!(fit("I think so", "and"), " I think so");
         assert_eq!(fit("hello", ""), "Hello");
         assert_eq!(fit(", right?", "ok"), ", right?");
+    }
+
+    #[test]
+    fn caret_window_matching_filters_stale_apps() {
+        let c = super::Caret { app: "firefox".into(), ..Default::default() };
+        assert!(c.matches_window("firefox"));
+        assert!(c.matches_window("org.mozilla.firefox"));
+        assert!(!c.matches_window("T3Code"));
+        assert!(!c.matches_window("ghostty"));
     }
 }

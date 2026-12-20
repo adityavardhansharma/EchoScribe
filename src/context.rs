@@ -63,6 +63,52 @@ pub fn selection() -> String {
     run_with_timeout(c, Duration::from_millis(400)).unwrap_or_default()
 }
 
+fn run_bytes_with_timeout(mut cmd: Command, timeout: Duration, max_bytes: usize) -> Option<Vec<u8>> {
+    let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::null()).stdin(Stdio::null()).spawn().ok()?;
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                if !st.success() {
+                    return None;
+                }
+                let mut out = Vec::new();
+                child.stdout.take()?.take(max_bytes as u64 + 1).read_to_end(&mut out).ok()?;
+                return (out.len() <= max_bytes).then_some(out);
+            }
+            Ok(None) if start.elapsed() > timeout => {
+                let _ = child.kill();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => return None,
+        }
+    }
+}
+
+/// A saved clipboard payload with its MIME type, so pasting a dictation preserves images and
+/// non-text items instead of clobbering them with empty text.
+#[derive(Clone, Debug)]
+pub struct ClipSnapshot {
+    pub mime: String,
+    pub data: Vec<u8>,
+}
+
+pub fn clipboard_snapshot() -> Option<ClipSnapshot> {
+    let mut list = Command::new("wl-paste");
+    list.arg("--list-types");
+    let types = run_with_timeout(list, Duration::from_millis(250))?;
+    let mimes: Vec<&str> = types.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let pick = ["image/png", "image/jpeg", "image/webp", "text/plain;charset=utf-8", "text/plain"]
+        .into_iter()
+        .find(|wanted| mimes.iter().any(|m| m.eq_ignore_ascii_case(wanted)))
+        .or_else(|| mimes.iter().copied().find(|m| m.starts_with("text/")))?;
+    let mut get = Command::new("wl-paste");
+    get.args(["--no-newline", "--type", pick]);
+    let data = run_bytes_with_timeout(get, Duration::from_millis(400), 16 * 1024 * 1024)?;
+    Some(ClipSnapshot { mime: pick.to_string(), data })
+}
+
 pub fn clipboard() -> Option<String> {
     let mut c = Command::new("wl-paste");
     c.args(["--no-newline", "--type", "text"]);
