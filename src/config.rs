@@ -766,9 +766,10 @@ impl Config {
         }
     }
 
-    pub fn format_opts(&self, code: bool) -> crate::format::Opts {
+    pub fn format_opts(&self, code: bool, whisper_phantoms: bool) -> crate::format::Opts {
         crate::format::Opts {
             phantom: self.silence_guard,
+            whisper_phantoms,
             punctuation: self.spoken_punctuation,
             backtrack: self.backtrack,
             numbers: self.numerals,

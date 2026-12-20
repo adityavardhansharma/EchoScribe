@@ -12,19 +12,21 @@ pub struct Speculator {
     persona: Personality,
     rule: AppRule,
     context: String,
-    /// (raw prefix that was cleaned, its cleaned text)
+    code: bool,
+    /// (formatted prefix that was cleaned, its cleaned text)
     done: Arc<Mutex<Option<(String, String)>>>,
     busy: Arc<AtomicBool>,
 }
 
 impl Speculator {
-    pub fn new(cfg: Config, persona: Personality, rule: AppRule, context: String) -> Speculator {
-        Speculator { cfg, persona, rule, context, done: Default::default(), busy: Default::default() }
+    pub fn new(cfg: Config, persona: Personality, rule: AppRule, context: String, code: bool) -> Speculator {
+        Speculator { cfg, persona, rule, context, code, done: Default::default(), busy: Default::default() }
     }
 
     /// Hears the finals so far.
     pub fn on_finals(&self, finals: &str) {
-        let f = finals.trim();
+        let formatted = crate::format::apply(finals, &self.cfg.format_opts(self.code, false)).text;
+        let f = formatted.trim();
         if f.len() < 40 || !f.ends_with(['.', '?', '!']) || self.busy.load(Ordering::Relaxed) {
             return;
         }
@@ -52,11 +54,17 @@ impl Speculator {
         }
         let (prefix, cleaned) = self.done.lock().unwrap().clone()?;
         let rest = raw.trim().strip_prefix(prefix.as_str())?.trim();
+        // If the speaker backtracked in the second half, clean the whole utterance together so
+        // the self-correction can revise the earlier prefix.
+        let low = rest.to_lowercase();
+        if ["scratch that", "strike that", "cancel that", "actually", "no wait", "i mean", "sorry"].iter().any(|c| low.contains(c)) {
+            return None;
+        }
         if rest.is_empty() {
             return Some(cleaned);
         }
         let tail = crate::providers::cleanup(&self.cfg, rest, "", &self.persona, &self.rule, &self.context, Some(&cleaned)).ok()?;
-        let sep = if self.rule.newline.is_empty() || cleaned.ends_with('\n') { "" } else { " " };
+        let sep = if cleaned.is_empty() || cleaned.ends_with('\n') || tail.starts_with('\n') { "" } else { " " };
         Some(format!("{cleaned}{sep}{}", tail.trim_start()))
     }
 }
