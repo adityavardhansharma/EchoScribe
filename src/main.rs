@@ -204,10 +204,17 @@ fn status(follow: bool) {
         println!("{}", read());
         return;
     }
+    let cfg_path = config::config_path();
+    let mut cfg = config::Config::load();
+    let mut cfg_mtime = std::fs::metadata(&cfg_path).and_then(|m| m.modified()).ok();
     let mut last = String::new();
     loop {
+        let mtime = std::fs::metadata(&cfg_path).and_then(|m| m.modified()).ok();
+        if mtime != cfg_mtime {
+            cfg = config::Config::load();
+            cfg_mtime = mtime;
+        }
         let s = if ipc::running() { read() } else { "off".to_string() };
-        let cfg = config::Config::load();
         let voice = if cfg.persona_mode == "auto" { "voice by app".to_string() } else { cfg.persona(&cfg.persona_mode).name };
         let class = if cfg.incognito && s == "idle" { "incognito".to_string() } else { s.clone() };
         let line = serde_json::json!({"text": "", "alt": class, "class": class, "tooltip": format!("EchoScribe: {s} · {voice}{}{}", if cfg.incognito { " · incognito" } else { "" }, if cfg.profile.is_empty() { String::new() } else { format!(" · {}", cfg.profile) })}).to_string();
