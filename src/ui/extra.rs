@@ -865,7 +865,7 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
                 "g-speed",
         "Speed",
         vec![
-            toggle("s-live", "Live words", "With Deepgram, words stream while you speak; the transcript is ready on release", c2.live_text, |c| c.live_text ^= true),
+            toggle("s-live", "Live words", "With Deepgram or Sarvam, words stream while you speak so the transcript is ready on release", c2.live_text, |c| c.live_text ^= true),
             toggle("s-spec", "Clean up while you talk", "Finished sentences are polished before you let go", c2.speculate, |c| c.speculate ^= true),
             toggle("s-preroll", "Warm microphone", "Keeps a 0.6 s buffer so your first word is never clipped. The mic stays open.", c2.preroll, |c| c.preroll ^= true),
             toggle("s-race", "Race two transcribers", "Short clips go to two providers; the first answer wins. Costs about double.", c2.race, |c| c.race ^= true),
@@ -889,7 +889,7 @@ pub fn settings(s: &Ui, _cx: &Cx<Ui>) -> El {
         "Context",
         vec![
             toggle("s-caret", "Read around the cursor", "Spacing and capitals that fit, and never dictating into password fields (AT-SPI)", c2.caret_context, |c| c.caret_context ^= true),
-            toggle("s-voice", "Voice commands", "“delete that”, “press enter”, “make that shorter”, “run …”", c2.voice_commands, |c| c.voice_commands ^= true),
+            toggle("s-voice", "Voice commands", "“delete that”, “press enter”, “make that shorter”, and configured “run …” macros", c2.voice_commands, |c| c.voice_commands ^= true),
             toggle("s-learn", "Learn from my corrections", "A word you fix right after dictating becomes a suggestion", c2.learn_edits, |c| c.learn_edits ^= true),
             toggle("s-reply", "Reply context", "Write mode reads the clipboard as the message you're answering", c2.reply_context, |c| c.reply_context ^= true),
             toggle("s-title", "Share the window title", "Sent with cleanup so names in subjects and chats are spelled right", c2.share_title, |c| c.share_title ^= true),
