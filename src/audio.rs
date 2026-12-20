@@ -410,11 +410,6 @@ impl Recorder {
         Recorder { source: Source::Own { child, reader: Some(reader), finishing, abort, ended } }
     }
 
-    /// Stops cleanly with no extra tail wait, draining buffered audio.
-    pub fn stop(self) -> Vec<i16> {
-        self.stop_with_tail(0, None, || {})
-    }
-
     /// Waits up to `tail_ms` so the final syllable after lifting a push-to-talk key is captured,
     /// runs `before_drain` (e.g. releasing a phone mic), then shuts capture down gracefully so
     /// every sample buffered in PipeWire and the pipe is drained rather than discarded.
