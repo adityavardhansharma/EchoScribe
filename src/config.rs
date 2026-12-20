@@ -378,9 +378,17 @@ pub struct Snippet {
     pub text: String,
 }
 
+const CURRENT_CONFIG_VERSION: u32 = 2;
+
+fn legacy_version() -> u32 {
+    0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Config {
+    #[serde(default = "legacy_version")]
+    pub config_version: u32,
     pub enabled: bool,
     /// Default transcriber, `provider/model`.
     pub model: String,
@@ -511,6 +519,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            config_version: CURRENT_CONFIG_VERSION,
             enabled: true,
             model: "deepgram/nova-3".into(),
             alt_model: "deepgram/nova-3".into(),
@@ -520,7 +529,7 @@ impl Default for Config {
                 .iter()
                 .map(|w| Word { word: (*w).into(), aliases: Vec::new() })
                 .collect(),
-            fuzzy: 82,
+            fuzzy: 88,
             overlay: Overlay::default(),
             min_ms: 400,
             release_tail_ms: 280,
@@ -545,7 +554,7 @@ impl Default for Config {
             live_text: true,
             dismissed_words: Vec::new(),
             paste_over: 160,
-            preroll: false,
+            preroll: true,
             race: false,
             fallbacks: vec!["deepgram/nova-3".into(), "groq/whisper-large-v3-turbo".into(), "sarvam/saaras:v4".into(), "local/whisper".into()],
             speculate: true,
@@ -597,7 +606,46 @@ impl Default for Config {
 
 impl Config {
     pub fn load() -> Config {
-        std::fs::read_to_string(config_path()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        let Some(raw) = std::fs::read_to_string(config_path()).ok() else {
+            return Config::default();
+        };
+        let mut cfg: Config = toml::from_str(&raw).unwrap_or_default();
+        if cfg.migrate() {
+            let _ = cfg.save();
+        }
+        cfg
+    }
+
+    /// One-time migration for configs created before v2 (tightens unsafe fuzzy thresholds,
+    /// enables pre-roll, normalizes legacy cleanup presets and over-aggressive stock personas).
+    pub fn migrate(&mut self) -> bool {
+        if self.config_version >= CURRENT_CONFIG_VERSION {
+            return false;
+        }
+        if self.fuzzy < 84 {
+            self.fuzzy = 88;
+        }
+        self.cleanup.preset = self.cleanup.strength().to_string();
+        self.preroll = true;
+        if self.release_tail_ms == 0 {
+            self.release_tail_ms = 280;
+        }
+        let defaults = default_personalities();
+        for p in &mut self.personalities {
+            if p.id == "dev" && p.length == "Tighten" && p.prompt.contains("Commit-message style when it reads like one") {
+                if let Some(d) = defaults.iter().find(|x| x.id == "dev") {
+                    p.length = d.length.clone();
+                    p.prompt = d.prompt.clone();
+                }
+            } else if p.id == "casual" && p.length == "Tighten" && p.prompt.contains("Relaxed chat message between colleagues or friends") {
+                if let Some(d) = defaults.iter().find(|x| x.id == "casual") {
+                    p.length = d.length.clone();
+                    p.prompt = d.prompt.clone();
+                }
+            }
+        }
+        self.config_version = CURRENT_CONFIG_VERSION;
+        true
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -791,5 +839,28 @@ mod tests {
         assert_eq!(vars[1].1, "abc");
         assert_eq!(vars[2].1, "deepgram");
         assert_eq!(vars[3].1, "90");
+    }
+
+    #[test]
+    fn legacy_config_migrates_safely_once() {
+        let raw = r#"
+fuzzy = 74
+preroll = false
+
+[cleanup]
+preset = "Clean"
+"#;
+        let mut cfg: Config = toml::from_str(raw).unwrap();
+        assert_eq!(cfg.config_version, 0);
+        assert!(cfg.migrate());
+        assert_eq!(cfg.config_version, CURRENT_CONFIG_VERSION);
+        assert_eq!(cfg.fuzzy, 88);
+        assert!(cfg.preroll);
+        assert_eq!(cfg.release_tail_ms, 280);
+        assert_eq!(cfg.cleanup.preset, "Light");
+        // Second call is a no-op so subsequent user edits are never overwritten.
+        cfg.preroll = false;
+        assert!(!cfg.migrate());
+        assert!(!cfg.preroll);
     }
 }
