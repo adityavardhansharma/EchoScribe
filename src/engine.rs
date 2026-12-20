@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crate::audio::{self, Recorder};
 use crate::config::{AppRule, Config, Macro, Personality, runtime_dir};
 use crate::context::{self, App};
-use crate::live::Stream;
+use crate::live::{Stream, Streamed};
 use crate::output::Landed;
 use crate::spec::Speculator;
 use crate::voicecmd::{self, VoiceCmd};
@@ -315,15 +315,23 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
             let words: Vec<String> = cfg.words.iter().map(|w| w.word.clone()).chain(rule.words.iter().cloned()).collect();
             let spec = (cfg.speculate && cfg.live_text && mode == Mode::Dictate && rule.cleanup && cfg.cleanup.runs_after(&model))
                 .then(|| Arc::new(Speculator::new(cfg.clone(), persona.clone(), rule.clone(), if cfg.share_title { format!("Window title: {}", app.title) } else { String::new() }, code)));
-            let stream = (cfg.live_text && providers::provider_of(&model) == "deepgram" && !rule.local_only).then(|| secrets::get("deepgram")).flatten().map(|k| {
+            let stream = if cfg.live_text && !rule.local_only {
+                let provider = providers::provider_of(&model);
                 let (lh, sp) = (hooks.clone(), spec.clone());
-                Arc::new(Stream::start(k, providers::model_of(&model), &words, move |finals, shown| {
+                let on_text = move |finals: &str, shown: String| {
                     if let Some(s) = &sp {
                         s.on_finals(finals);
                     }
                     (lh.live)(shown);
-                }))
-            });
+                };
+                match provider {
+                    "deepgram" => secrets::get("deepgram").map(|k| Arc::new(Stream::start_deepgram(k, providers::model_of(&model), &words, on_text))),
+                    "sarvam" => secrets::get("sarvam").map(|k| Arc::new(Stream::start_sarvam(k, providers::model_of(&model), cfg.hinglish || persona.language == "Hinglish", on_text))),
+                    _ => None,
+                }
+            } else {
+                None
+            };
             let feed = stream.clone().map(|s| Box::new(move |pcm: &[i16]| s.push(pcm)) as Box<dyn Fn(&[i16]) + Send>);
             let max = if mode == Mode::Long { cfg.longform_minutes * 60 } else { cfg.max_seconds };
             let on_level = move |l| (levels.level)(l, started.elapsed().as_secs_f32());
@@ -400,9 +408,10 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                     let _ = me2.send(Cmd::Report(Phase::Idle));
                     return;
                 }
-                // Silence in, invented text out: never send a clip with no speech, and send only
-                // the part with speech in it. Keep the audio for Retry in case it was a whisper.
-                if cfg2.silence_guard && r.stream.is_none() {
+                let streamed = r.stream.and_then(|s| Arc::try_unwrap(s).ok()).and_then(Stream::finish);
+                // Silence in, invented text out: when streaming produced nothing (or wasn't used),
+                // check VAD before making a batch upload. Always keep the audio for Retry.
+                if cfg2.silence_guard && streamed.is_none() {
                     if !audio::has_speech(&pcm) {
                         applog::info(format!("skipped {:.1} s with no speech", audio::seconds(&pcm)));
                         let _ = me2.send(Cmd::Keep(Box::new(Failed { pcm, model: r.model.clone(), ctx: r.ctx.clone() })));
@@ -416,7 +425,6 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 } else {
                     audio::normalize_quiet(&mut pcm);
                 }
-                let streamed = r.stream.and_then(|s| Arc::try_unwrap(s).ok()).and_then(Stream::finish);
                 let res = process(&cfg2, &r.model, &pcm, &r.ctx, streamed, &me2);
                 if res.is_err() {
                     let _ = me2.send(Cmd::Keep(Box::new(Failed { pcm, model: r.model.clone(), ctx: r.ctx.clone() })));
@@ -450,9 +458,11 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
                 last_tap = None;
                 begin(Mode::Dictate, model, locked, None, &mut phase, &mut live, &mut settle, &mut tail_gate, &cfg);
                 cap_warned = false;
-                // Read the caret now; recording is already running.
+                // Read the caret now; recording is already running. Ignore stale AT-SPI focus
+                // belonging to a different app than Hyprland's active window.
                 if cfg.caret_context {
-                    let caret = a11y::caret();
+                    let active_class = live.as_ref().map(|r| r.ctx.app.class.clone()).unwrap_or_default();
+                    let caret = a11y::caret().filter(|c| c.matches_window(&active_class));
                     if caret.as_ref().is_some_and(|c| c.password) {
                         if let Some(r) = live.take() {
                             r.rec.cancel();
@@ -958,14 +968,14 @@ fn watch_edits(cfg: &Config, inserted: &str) {
     });
 }
 
-fn process(cfg: &Config, model: &str, pcm: &[i16], ctx: &Ctx, streamed: Option<String>, me: &Sender<Cmd>) -> Result<(history::Entry, Landed), String> {
+fn process(cfg: &Config, model: &str, pcm: &[i16], ctx: &Ctx, streamed: Option<Streamed>, me: &Sender<Cmd>) -> Result<(history::Entry, Landed), String> {
     let t = Instant::now();
     let mut words: Vec<String> = cfg.words.iter().map(|w| w.word.clone()).chain(ctx.rule.words.iter().cloned()).collect();
     if ctx.code {
         words.extend(ctx.dev.lock().unwrap().iter().cloned());
     }
     let (heard, used) = match streamed {
-        Some(text) => (providers::Heard::new(text, String::new()), model.to_string()),
+        Some(s) => (providers::Heard::new(s.text, s.languages), model.to_string()),
         None => providers::transcribe_any(cfg, model, pcm, &words, ctx.rule.local_only)?,
     };
     if heard.text.trim().is_empty() {

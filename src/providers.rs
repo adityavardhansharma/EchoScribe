@@ -2,6 +2,8 @@
 //! cleanup through any OpenAI-compatible chat endpoint (Sarvam, Groq, OpenRouter), Sarvam's
 //! Hindi → Latin transliteration, key checks and OpenRouter's model list.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
@@ -32,11 +34,20 @@ fn host(provider: &str) -> &'static str {
 }
 
 /// Opens a connection to the provider ahead of time, while you're still speaking.
+/// Skips redundant HEAD probes if the host was already warmed within the last 45 seconds.
 pub fn warm(provider: &str) {
+    static LAST: OnceLock<Mutex<HashMap<&'static str, Instant>>> = OnceLock::new();
     let h = host(provider);
     if h.is_empty() {
         return;
     }
+    let map = LAST.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut g = map.lock().unwrap();
+    if g.get(h).is_some_and(|t| t.elapsed() < Duration::from_secs(45)) {
+        return;
+    }
+    g.insert(h, Instant::now());
+    drop(g);
     std::thread::spawn(move || {
         let _ = agent().head(h).timeout(Duration::from_secs(5)).call();
     });
@@ -597,12 +608,16 @@ fn chat_endpoint(provider: &str) -> Result<(String, String, String), String> {
 
 /// One chat completion with `model` (`provider/model`).
 pub fn chat(model: &str, system: &str, user: &str, temperature: f32) -> Result<String, String> {
+    chat_limited(model, system, user, temperature, 2048)
+}
+
+fn chat_limited(model: &str, system: &str, user: &str, temperature: f32, max_tokens: usize) -> Result<String, String> {
     let provider = provider_of(model);
     let (url, header, value) = chat_endpoint(provider)?;
     let payload = json!({
         "model": model_of(model),
         "temperature": temperature,
-        "max_tokens": 2048,
+        "max_tokens": max_tokens,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]
     });
     let purpose = if system.starts_with("You are the final editorial") { "cleanup" } else { "assistant" };
@@ -621,6 +636,41 @@ pub fn chat(model: &str, system: &str, user: &str, temperature: f32) -> Result<S
     if text.is_empty() { Err(format!("{} returned nothing", label(provider))) } else { Ok(text) }
 }
 
+/// Fast-path bypass: very short (1–4 word), already-clean utterances under Verbatim/Light
+/// strength skip the LLM round-trip entirely (~300 ms saved, zero risk of over-editing).
+pub fn can_skip_cleanup(cfg: &Config, raw: &str, languages: &str, persona: &Personality) -> bool {
+    if !matches!(cfg.cleanup.strength(), "Verbatim" | "Light") {
+        return false;
+    }
+    if !cfg.cleanup.custom.trim().is_empty() || persona.caps == "lowercase" || has_devanagari(raw) {
+        return false;
+    }
+    if persona.language == "Hinglish" || (persona.language == "English" && !languages.is_empty() && !languages.to_lowercase().starts_with("en")) {
+        return false;
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.contains('\n') {
+        return false;
+    }
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if words.is_empty() || words.len() > 4 {
+        return false;
+    }
+    if has_backtrack_cue(trimmed) {
+        return false;
+    }
+    const FILLERS: &[&str] = &["um", "uh", "uhh", "umm", "er", "erm", "hmm", "like"];
+    let mut prev = String::new();
+    for w in &words {
+        let low = w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        if FILLERS.contains(&low.as_str()) || (!prev.is_empty() && prev == low) {
+            return false;
+        }
+        prev = low;
+    }
+    true
+}
+
 /// The cleanup pass. Returns the raw text unchanged when the engine is off. `context` is extra
 /// spelling and continuity context (window title, terms on screen, text before the cursor);
 /// `prior` is text already cleaned in this dictation, so only the continuation is written.
@@ -628,6 +678,9 @@ pub fn cleanup(cfg: &Config, raw: &str, languages: &str, persona: &Personality, 
     let engine = cfg.cleanup.engine.as_str();
     if engine == "off" {
         return Ok(raw.to_string());
+    }
+    if prior.is_none() && can_skip_cleanup(cfg, raw, languages, persona) {
+        return Ok(raw.trim().to_string());
     }
     crate::usage::guard(cfg.budget, cfg.budget_block)?;
     let masked = if cfg.redact { crate::redact::mask(raw) } else { crate::redact::Masked { text: raw.to_string(), map: Vec::new() } };
@@ -643,7 +696,8 @@ pub fn cleanup(cfg: &Config, raw: &str, languages: &str, persona: &Personality, 
     if !masked.map.is_empty() {
         user.push_str("\n\nKeep every [[CARD…]] and [[SECRET…]] placeholder exactly as written.");
     }
-    chat(engine, &cleanup_prompt(cfg, persona, rule), &user, 0.1).map(|t| {
+    let max_tokens = (raw.split_whitespace().count() * 3 + 128).clamp(256, 2048);
+    chat_limited(engine, &cleanup_prompt(cfg, persona, rule), &user, 0.1, max_tokens).map(|t| {
         let unmasked = crate::redact::unmask(&t, &masked.map);
         if prior.is_some() {
             return unmasked;
@@ -747,23 +801,37 @@ pub fn speak(text: &str, voice: &str) -> Result<Vec<u8>, String> {
     base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| e.to_string())
 }
 
-/// Checks a key with a cheap call. Returns a short note (latency, credit) on success.
+/// Checks a key with a cheap call, retrying once on transient transport/5xx errors so
+/// background hourly checks don't flap red on temporary hiccups.
 pub fn verify(provider: &str, key: &str) -> Result<String, String> {
+    if !matches!(provider, "deepgram" | "fish" | "groq" | "openrouter" | "sarvam") {
+        return Err("Unknown provider".into());
+    }
     let t = Instant::now();
-    let a = agent();
-    let res = match provider {
-        "deepgram" => a.get("https://api.deepgram.com/v1/projects").set("Authorization", &format!("Token {key}")).call(),
-        "fish" => a.get("https://api.fish.audio/apikey/self").set("Authorization", &format!("Bearer {key}")).call(),
-        "groq" => a.get("https://api.groq.com/openai/v1/models").set("Authorization", &format!("Bearer {key}")).call(),
-        "openrouter" => a.get("https://openrouter.ai/api/v1/key").set("Authorization", &format!("Bearer {key}")).call(),
-        "sarvam" => a
-            .post(&format!("{SARVAM}/transliterate"))
-            .set("api-subscription-key", key)
-            .send_json(json!({"input": "नमस्ते", "source_language_code": "hi-IN", "target_language_code": "en-IN"})),
-        _ => return Err("Unknown provider".into()),
+    let pending = crate::netlog::start(provider, host(provider), "key check", "the key only".into(), Vec::new());
+    let attempt = || {
+        let a = agent();
+        let timeout = Duration::from_secs(12);
+        match provider {
+            "deepgram" => a.get("https://api.deepgram.com/v1/projects").timeout(timeout).set("Authorization", &format!("Token {key}")).call(),
+            "fish" => a.get("https://api.fish.audio/apikey/self").timeout(timeout).set("Authorization", &format!("Bearer {key}")).call(),
+            "groq" => a.get("https://api.groq.com/openai/v1/models").timeout(timeout).set("Authorization", &format!("Bearer {key}")).call(),
+            "openrouter" => a.get("https://openrouter.ai/api/v1/key").timeout(timeout).set("Authorization", &format!("Bearer {key}")).call(),
+            "sarvam" => a
+                .post(&format!("{SARVAM}/transliterate"))
+                .timeout(timeout)
+                .set("api-subscription-key", key)
+                .send_json(json!({"input": "नमस्ते", "source_language_code": "hi-IN", "target_language_code": "en-IN"})),
+            _ => unreachable!(),
+        }
     };
-    let res = res.map_err(|e| err(provider, e));
-    crate::netlog::start(provider, host(provider), "key check", "the key only".into(), Vec::new()).done(&res.as_ref().map(|_| ()).map_err(|e| e.clone()));
+    let mut raw_res = attempt();
+    if let Err(ureq::Error::Transport(_)) | Err(ureq::Error::Status(500..=599, _)) = &raw_res {
+        std::thread::sleep(Duration::from_millis(250));
+        raw_res = attempt();
+    }
+    let res = raw_res.map_err(|e| err(provider, e));
+    pending.done(&res.as_ref().map(|_| ()).map_err(|e| e.clone()));
     let resp = res?;
     let ms = t.elapsed().as_millis();
     let mut note = format!("{ms} ms");
@@ -838,5 +906,18 @@ mod tests {
         let p = cleanup_prompt(&cfg, &Personality::default(), &rule);
         assert!(p.contains("STRENGTH (Light"));
         assert!(p.contains("Greptile"));
+    }
+
+    #[test]
+    fn short_clean_utterances_bypass_cleanup_llm() {
+        let cfg = Config::default();
+        let persona = Personality::default();
+        assert!(can_skip_cleanup(&cfg, "Looks good.", "en-IN", &persona));
+        assert!(can_skip_cleanup(&cfg, "Ship it today.", "", &persona));
+        // Fillers, repeats, Devanagari, or long utterances still go to the LLM.
+        assert!(!can_skip_cleanup(&cfg, "um looks good", "en-IN", &persona));
+        assert!(!can_skip_cleanup(&cfg, "ship ship it", "en-IN", &persona));
+        assert!(!can_skip_cleanup(&cfg, "this has more than four words in it", "en-IN", &persona));
+        assert!(!can_skip_cleanup(&cfg, "नमस्ते", "hi-IN", &persona));
     }
 }
