@@ -68,3 +68,19 @@ impl Speculator {
         Some(format!("{cleaned}{sep}{}", tail.trim_start()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn speculator_aborts_when_tail_backtracks() {
+        let cfg = Config::default();
+        let sp = Speculator::new(cfg, Personality::default(), AppRule::default(), String::new(), false);
+        *sp.done.lock().unwrap() = Some(("Let's meet at 2 PM.".into(), "Let's meet at 2 PM.".into()));
+        // Trailing backtrack cue must discard speculative prefix so full cleanup revises it.
+        assert!(sp.finish("Let's meet at 2 PM. Actually make it 3 PM.").is_none());
+        // Exact prefix match with no trailing words reuses cached cleanup directly.
+        assert_eq!(sp.finish("Let's meet at 2 PM.").as_deref(), Some("Let's meet at 2 PM."));
+    }
+}
