@@ -97,10 +97,6 @@ fn bare(s: &str) -> String {
 }
 
 /// Drops a whole-clip phantom, and a phantom last sentence after real speech.
-pub fn phantom(text: &str) -> String {
-    phantom_with(text, true)
-}
-
 pub fn phantom_with(text: &str, include_whisper_short: bool) -> String {
     let t = text.trim();
     let b = bare(t);
@@ -781,7 +777,7 @@ fn spell(v: Vec<Tok>, spelled: &mut Vec<String>) -> Vec<Tok> {
 
 // ---------------------------------------------------------------- code mode
 
-const STOP: [&str; 22] = ["the", "a", "an", "to", "in", "and", "is", "of", "for", "with", "then", "equals", "on", "from", "into", "as", "at", "by", "or", "if", "that", "which"];
+const STOP: [&str; 23] = ["the", "a", "an", "to", "in", "and", "is", "of", "for", "with", "then", "equals", "symbol", "on", "from", "into", "as", "at", "by", "or", "if", "that", "which"];
 
 /// "camel case user id" → userId, "snake case max retries" → max_retries, "pascal case",
 /// "kebab case", "constant case", "all caps", "dot case", "path case".
