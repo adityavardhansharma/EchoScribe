@@ -76,13 +76,24 @@ pub struct Cleanup {
 
 impl Default for Cleanup {
     fn default() -> Self {
-        Cleanup { engine: "sarvam/sarvam-105b-conversations".into(), after: BTreeMap::new(), preset: "Clean".into(), rules: Rules::default(), custom: String::new() }
+        Cleanup { engine: "sarvam/sarvam-105b-conversations".into(), after: BTreeMap::new(), preset: "Light".into(), rules: Rules::default(), custom: String::new() }
     }
 }
 
 impl Cleanup {
     pub fn runs_after(&self, transcriber: &str) -> bool {
         self.engine != "off" && self.after.get(transcriber).copied().unwrap_or(true)
+    }
+
+    /// Canonical cleanup strength: `Verbatim`, `Light` (default), `Balanced`, or `Polished`.
+    /// Maps legacy preset names (`Clean` → `Light`, `Formal`/`Casual`/`Code` → `Balanced`).
+    pub fn strength(&self) -> &'static str {
+        match self.preset.as_str() {
+            "Verbatim" => "Verbatim",
+            "Balanced" | "Formal" | "Casual" | "Code" => "Balanced",
+            "Polished" => "Polished",
+            _ => "Light",
+        }
     }
 }
 
@@ -147,17 +158,17 @@ fn persona(id: &str, name: &str, formality: u8, length: &str, caps: &str, emoji:
 
 pub fn default_personalities() -> Vec<Personality> {
     vec![
-        persona("clean", "Clean", 2, "Keep", "Normal", false, "As spoken", "Natural and clean. Do not over-polish.", &[]),
+        persona("clean", "Clean", 2, "Keep", "Normal", false, "As spoken", "Natural and faithful. Keep the speaker's exact wording and tone; only remove fillers and fix punctuation.", &[]),
         persona(
             "casual",
             "Casual chat",
             1,
-            "Tighten",
+            "Keep",
             "lowercase",
             true,
             "As spoken",
-            "Relaxed chat message between colleagues or friends. Short sentences. Skip the full stop at the very end.",
-            &[("um yeah so i think we should probably push it to tomorrow honestly", "yeah let's push it to tomorrow")],
+            "Relaxed chat message between colleagues or friends. Keep the speaker's natural slang and phrasing. Skip the full stop at the very end.",
+            &[("um yeah so i think we should probably push it to tomorrow honestly", "yeah i think we should probably push it to tomorrow honestly")],
         ),
         persona(
             "formal",
@@ -174,11 +185,11 @@ pub fn default_personalities() -> Vec<Personality> {
             "dev",
             "Developer",
             2,
-            "Tighten",
+            "Keep",
             "Normal",
             false,
             "English",
-            "Code-aware. Keep identifiers, file paths, flags and commands literal and in backticks when markdown is allowed. Commit-message style when it reads like one.",
+            "Code-aware. Keep identifiers, file paths, flags and commands literal. Do not rewrite conversational prompts into commit messages; only wrap explicit code symbols, file paths or CLI flags in backticks when markdown is allowed.",
             &[("rename the hyper land bind to control r and add the release handler", "Rename the Hyprland bind to `CONTROL_R` and add the release handler.")],
         ),
         persona(
@@ -192,7 +203,7 @@ pub fn default_personalities() -> Vec<Personality> {
             "Warm, informal Hinglish exactly as people text in India. Latin script only.",
             &[("कल मिलते हैं bro, dinner पे चलें", "kal milte hain bro, dinner pe chalein?")],
         ),
-        persona("verbatim", "Verbatim", 2, "Keep", "Normal", false, "As spoken", "Change as little as possible: only punctuation, capitalization and obvious recognition slips.", &[]),
+        persona("verbatim", "Verbatim", 2, "Keep", "Normal", false, "As spoken", "Change as little as possible: only punctuation, capitalization and obvious spacing.", &[]),
     ]
 }
 
