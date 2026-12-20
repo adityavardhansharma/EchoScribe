@@ -13,8 +13,36 @@ use std::collections::VecDeque;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Wakes a post-release tail wait early when the user immediately starts a new dictation.
+#[derive(Default)]
+pub struct TailGate {
+    cancelled: Mutex<bool>,
+    cv: Condvar,
+}
+
+impl TailGate {
+    pub fn new() -> Arc<TailGate> {
+        Arc::new(TailGate::default())
+    }
+
+    pub fn cancel(&self) {
+        *self.cancelled.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+
+    fn wait_slice(&self, dur: Duration) -> bool {
+        let g = self.cancelled.lock().unwrap();
+        if *g {
+            return true;
+        }
+        let (g, _) = self.cv.wait_timeout(g, dur).unwrap();
+        *g
+    }
+}
 
 pub const RATE: u32 = 16_000;
 const PREROLL_SAMPLES: usize = (RATE as usize) * 6 / 10;
@@ -172,7 +200,8 @@ fn spawn_capture() -> std::io::Result<Child> {
 fn spawn_capture_from(mic: &str) -> std::io::Result<Child> {
     // `--raw`: piped to stdout without it, pw-record 1.6 writes a `.snd` container (a header,
     // then big-endian samples), which read as little-endian PCM is full-scale noise.
-    let mut args: Vec<&str> = vec!["--raw", "--rate", "16000", "--channels", "1", "--format", "s16"];
+    // `--latency 20ms`: overrides pw-record's 100 ms default so samples flush promptly on release.
+    let mut args: Vec<&str> = vec!["--raw", "--latency", "20ms", "--rate", "16000", "--channels", "1", "--format", "s16"];
     if !mic.is_empty() {
         args.extend(["--target", mic]);
     }
@@ -212,6 +241,7 @@ pub fn set_preroll(on: bool) {
         }
         let Ok(mut child) = spawn_capture() else { return };
         let Some(out) = child.stdout.take() else { return };
+        let pid = child.id();
         let p = PREROLL.get_or_init(|| Arc::new(Preroll { ring: Mutex::new(VecDeque::new()), active: Mutex::new(None), child: Mutex::new(None) })).clone();
         *p.child.lock().unwrap() = Some(child);
         std::thread::Builder::new()
@@ -230,6 +260,14 @@ pub fn set_preroll(on: bool) {
                     }
                     true
                 });
+                // Clear dead child handle if this capture exited unexpectedly (e.g. USB mic unplugged)
+                // so `preroll_running()` accurately reports false and future recordings fall back cleanly.
+                let mut guard = p.child.lock().unwrap();
+                if guard.as_ref().is_some_and(|c| c.id() == pid) {
+                    if let Some(mut c) = guard.take() {
+                        let _ = c.wait();
+                    }
+                }
             })
             .ok();
     } else if let Some(p) = PREROLL.get() {
@@ -248,7 +286,16 @@ pub fn preroll_running() -> bool {
 // ---------------------------------------------------------------- recorder
 
 enum Source {
-    Own { child: Arc<Mutex<Option<Child>>>, reader: Option<JoinHandle<Vec<i16>>>, stopped: Arc<AtomicBool> },
+    Own {
+        child: Arc<Mutex<Option<Child>>>,
+        reader: Option<JoinHandle<Vec<i16>>>,
+        /// Graceful shutdown: don't restart capture or fire `on_cap`, but keep draining the pipe to EOF.
+        finishing: Arc<AtomicBool>,
+        /// Hard cancel: exit `pump()` immediately without draining.
+        abort: Arc<AtomicBool>,
+        /// Set once the reader has finished (e.g. phone hung up or cap hit).
+        ended: Arc<AtomicBool>,
+    },
     Preroll,
 }
 
@@ -279,6 +326,12 @@ impl Recorder {
             remote: false,
         };
         if let Some(p) = PREROLL.get().filter(|_| preroll_running()) {
+            // If a previous recording's release tail is draining right now, give it a moment
+            // to collect its samples before attaching the new sink.
+            let wait_until = Instant::now() + Duration::from_millis(80);
+            while p.active.lock().unwrap().is_some() && Instant::now() < wait_until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             let lead: Vec<i16> = p.ring.lock().unwrap().iter().copied().collect();
             if let Some(f) = &sink.on_pcm {
                 f(&lead);
@@ -306,58 +359,137 @@ impl Recorder {
     }
 
     fn with_reader(src: impl Read + Send + 'static, mut sink: Sink, child: Option<Child>) -> Recorder {
-        let stopped = Arc::new(AtomicBool::new(false));
-        let st = stopped.clone();
+        let finishing = Arc::new(AtomicBool::new(false));
+        let abort = Arc::new(AtomicBool::new(false));
+        let ended = Arc::new(AtomicBool::new(false));
+        let (fin, ab, en) = (finishing.clone(), abort.clone(), ended.clone());
         let own_capture = child.is_some();
         let child = Arc::new(Mutex::new(child));
         let ch = child.clone();
         let reader = std::thread::spawn(move || {
             let mut capped = false;
             pump(src, |pcm| {
-                let more = !st.load(Ordering::Relaxed) && !sink.feed(pcm);
-                capped = !more && !st.load(Ordering::Relaxed);
-                more
+                if ab.load(Ordering::Relaxed) {
+                    return false;
+                }
+                let hit_cap = sink.feed(pcm);
+                if hit_cap {
+                    capped = true;
+                    return false;
+                }
+                true
             });
             // Our capture died mid-recording (a USB mic unplugged): carry on with the default
-            // input, up to twice.
+            // input, up to twice. Never restart once graceful shutdown or cancel began.
             let mut restarts = 0;
-            while own_capture && !capped && !st.load(Ordering::Relaxed) && restarts < 2 {
+            while own_capture && !capped && !fin.load(Ordering::Relaxed) && !ab.load(Ordering::Relaxed) && restarts < 2 {
                 restarts += 1;
                 crate::applog::warn("microphone capture ended mid-recording; switching to the default input");
                 let Ok(mut c) = spawn_capture_from("") else { break };
                 let Some(out) = c.stdout.take() else { break };
                 *ch.lock().unwrap() = Some(c);
                 pump(out, |pcm| {
-                    let more = !st.load(Ordering::Relaxed) && !sink.feed(pcm);
-                    capped = !more && !st.load(Ordering::Relaxed);
-                    more
+                    if ab.load(Ordering::Relaxed) {
+                        return false;
+                    }
+                    let hit_cap = sink.feed(pcm);
+                    if hit_cap {
+                        capped = true;
+                        return false;
+                    }
+                    true
                 });
             }
+            en.store(true, Ordering::Relaxed);
             // The source ended on its own (a phone hung up): treat it as the stop.
-            if !st.load(Ordering::Relaxed) && let Some(f) = sink.on_cap.take() {
+            if !fin.load(Ordering::Relaxed) && !ab.load(Ordering::Relaxed) && let Some(f) = sink.on_cap.take() {
                 f();
             }
             sink.samples
         });
-        Recorder { source: Source::Own { child, reader: Some(reader), stopped } }
+        Recorder { source: Source::Own { child, reader: Some(reader), finishing, abort, ended } }
     }
 
-    /// Stops and returns the PCM so far.
-    pub fn stop(mut self) -> Vec<i16> {
-        self.halt()
+    /// Stops cleanly with no extra tail wait, draining buffered audio.
+    pub fn stop(self) -> Vec<i16> {
+        self.stop_with_tail(0, None, || {})
     }
 
-    fn halt(&mut self) -> Vec<i16> {
+    /// Waits up to `tail_ms` so the final syllable after lifting a push-to-talk key is captured,
+    /// runs `before_drain` (e.g. releasing a phone mic), then shuts capture down gracefully so
+    /// every sample buffered in PipeWire and the pipe is drained rather than discarded.
+    /// Returns early from the tail wait if `gate` is cancelled or the stream already ended.
+    pub fn stop_with_tail(mut self, tail_ms: u32, gate: Option<&TailGate>, before_drain: impl FnOnce()) -> Vec<i16> {
+        if tail_ms > 0 {
+            let deadline = Instant::now() + Duration::from_millis(tail_ms as u64);
+            while Instant::now() < deadline {
+                if let Source::Own { ended, .. } = &self.source && ended.load(Ordering::Relaxed) {
+                    break;
+                }
+                let rem = deadline.saturating_duration_since(Instant::now());
+                let slice = rem.min(Duration::from_millis(25));
+                if let Some(g) = gate {
+                    if g.wait_slice(slice) {
+                        break;
+                    }
+                } else {
+                    std::thread::sleep(slice);
+                }
+            }
+        }
+        before_drain();
+        self.drain()
+    }
+
+    /// Stops immediately and discards buffered audio (cancel, short tap, password field).
+    pub fn cancel(mut self) {
+        self.abort_now();
+    }
+
+    /// Graceful stop: signals the capture child with SIGTERM, waits briefly for it to flush
+    /// stdout and exit (falling back to SIGKILL only if it refuses), and joins the reader after
+    /// it drains the pipe to EOF.
+    fn drain(&mut self) -> Vec<i16> {
         match &mut self.source {
             Source::Preroll => PREROLL.get().and_then(|p| p.active.lock().unwrap().take()).map(|s| s.samples).unwrap_or_default(),
-            Source::Own { child, reader, stopped } => {
-                stopped.store(true, Ordering::Relaxed);
+            Source::Own { child, reader, finishing, .. } => {
+                finishing.store(true, Ordering::Relaxed);
                 if let Some(c) = child.lock().unwrap().as_mut() {
-                    let _ = Command::new("kill").args(["-TERM", &c.id().to_string()]).status();
+                    let _ = Command::new("kill").args(["-TERM", &c.id().to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+                    let wait_until = Instant::now() + Duration::from_millis(300);
+                    let mut exited = false;
+                    while Instant::now() < wait_until {
+                        if matches!(c.try_wait(), Ok(Some(_))) {
+                            exited = true;
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    if !exited {
+                        let _ = c.kill();
+                        let _ = c.wait();
+                    }
+                }
+                reader.take().and_then(|r| r.join().ok()).unwrap_or_default()
+            }
+        }
+    }
+
+    fn abort_now(&mut self) {
+        match &mut self.source {
+            Source::Preroll => {
+                if let Some(p) = PREROLL.get() {
+                    let _ = p.active.lock().unwrap().take();
+                }
+            }
+            Source::Own { child, reader, finishing, abort, .. } => {
+                finishing.store(true, Ordering::Relaxed);
+                abort.store(true, Ordering::Relaxed);
+                if let Some(c) = child.lock().unwrap().as_mut() {
                     let _ = c.kill();
                     let _ = c.wait();
                 }
-                reader.take().and_then(|r| r.join().ok()).unwrap_or_default()
+                let _ = reader.take().and_then(|r| r.join().ok());
             }
         }
     }
@@ -370,7 +502,7 @@ impl Drop for Recorder {
             Source::Preroll => PREROLL.get().is_some_and(|p| p.active.lock().unwrap().is_some()),
         };
         if live {
-            self.halt();
+            self.abort_now();
         }
     }
 }
