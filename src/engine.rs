@@ -314,7 +314,7 @@ fn run(rx: Receiver<Cmd>, me: Sender<Cmd>, hooks: Hooks) {
             let cap_tx = me.clone();
             let words: Vec<String> = cfg.words.iter().map(|w| w.word.clone()).chain(rule.words.iter().cloned()).collect();
             let spec = (cfg.speculate && cfg.live_text && mode == Mode::Dictate && rule.cleanup && cfg.cleanup.runs_after(&model))
-                .then(|| Arc::new(Speculator::new(cfg.clone(), persona.clone(), rule.clone(), if cfg.share_title { format!("Window title: {}", app.title) } else { String::new() })));
+                .then(|| Arc::new(Speculator::new(cfg.clone(), persona.clone(), rule.clone(), if cfg.share_title { format!("Window title: {}", app.title) } else { String::new() }, code)));
             let stream = (cfg.live_text && providers::provider_of(&model) == "deepgram" && !rule.local_only).then(|| secrets::get("deepgram")).flatten().map(|k| {
                 let (lh, sp) = (hooks.clone(), spec.clone());
                 Arc::new(Stream::start(k, providers::model_of(&model), &words, move |finals, shown| {
@@ -852,14 +852,17 @@ fn snippet(cfg: &Config, heard: &str) -> Option<String> {
     cfg.snippets.iter().find(|s| norm(&s.trigger) == n).map(|s| s.text.replace("\\n", "\n"))
 }
 
-/// "…, send it" at the end: strip it and press Enter after typing.
+/// "…, send it" or "…, send message" at the end: strip it and press Enter after typing.
+/// Bare "send" is intentionally NOT stripped so sentences like "tell me what to send" stay intact.
 fn split_send(text: &str) -> (String, bool) {
     let t = text.trim_end().trim_end_matches(['.', '!', ',']);
-    for tail in ["send it", "send"] {
-        let lower = t.to_lowercase();
-        if lower.ends_with(tail) && (lower.len() == tail.len() || !lower[..lower.len() - tail.len()].ends_with(char::is_alphanumeric)) {
-            let cut = t[..t.len() - tail.len()].trim_end().trim_end_matches(',').trim_end();
-            return (cut.to_string(), true);
+    for tail in ["send it", "send message"] {
+        if t.len() >= tail.len() {
+            let idx = t.len() - tail.len();
+            if t.is_char_boundary(idx) && t.as_bytes()[idx..].eq_ignore_ascii_case(tail.as_bytes()) && (idx == 0 || !t[..idx].ends_with(char::is_alphanumeric)) {
+                let cut = t[..idx].trim_end().trim_end_matches(',').trim_end();
+                return (cut.to_string(), true);
+            }
         }
     }
     (text.to_string(), false)
@@ -971,8 +974,9 @@ fn process(cfg: &Config, model: &str, pcm: &[i16], ctx: &Ctx, streamed: Option<S
     let unsure = heard.unsure(cfg.unsure_below as f32 / 100.0);
     // The deterministic pass: phantoms, spoken punctuation, backtracking, numbers, addresses,
     // spelling, code casing. Not for edits, where the words are an instruction.
+    let is_whisper = used.contains("whisper") || providers::provider_of(&used) == "local";
     let heard = if matches!(ctx.mode, Mode::Dictate | Mode::Note | Mode::Long) {
-        let f = format::apply(&heard.text, &cfg.format_opts(ctx.code));
+        let f = format::apply(&heard.text, &cfg.format_opts(ctx.code, is_whisper));
         if !f.spelled.is_empty() && !cfg.incognito {
             learn::observe_spelled(&f.spelled);
         }
@@ -1041,7 +1045,8 @@ fn process(cfg: &Config, model: &str, pcm: &[i16], ctx: &Ctx, streamed: Option<S
     }
 
     // Spoken commands.
-    if cfg.voice_commands && let Some(vc) = voicecmd::parse(&raw) {
+    let macro_phrases: Vec<String> = cfg.macros.iter().map(|m| m.phrase.clone()).collect();
+    if cfg.voice_commands && let Some(vc) = voicecmd::parse(&raw, &macro_phrases) {
         let done = |what: &str| Ok((entry(&used, ctx, "Voice command", what, &raw, "", "", pcm, t, Vec::new(), Landed::Done, Vec::new()), Landed::Done));
         match vc {
             VoiceCmd::Undo => {
@@ -1056,17 +1061,17 @@ fn process(cfg: &Config, model: &str, pcm: &[i16], ctx: &Ctx, streamed: Option<S
                 output::select_last();
                 return done("Selected the last dictation");
             }
-            VoiceCmd::EditLast(instr) => {
+            VoiceCmd::EditLast(instr) if output::has_recent_insertion() => {
                 let last = output::last_text();
-                if last.trim().is_empty() {
-                    return Err("Nothing to change yet".into());
+                if !last.trim().is_empty() {
+                    let _ = me.send(Cmd::Report(Phase::Working { title: "Changing the last dictation".into(), detail: instr.clone() }));
+                    output::select_last();
+                    let out = providers::edit(cfg, &last, &instr, &ctx.persona, &ctx.rule)?;
+                    let landed = deliver(&out, false)?;
+                    return Ok((entry(&used, ctx, "Command", &out, &raw, "assistant", "", pcm, t, Vec::new(), landed, Vec::new()), landed));
                 }
-                let _ = me.send(Cmd::Report(Phase::Working { title: "Changing the last dictation".into(), detail: instr.clone() }));
-                output::select_last();
-                let out = providers::edit(cfg, &last, &instr, &ctx.persona, &ctx.rule)?;
-                let landed = deliver(&out, false)?;
-                return Ok((entry(&used, ctx, "Command", &out, &raw, "assistant", "", pcm, t, Vec::new(), landed, Vec::new()), landed));
             }
+            VoiceCmd::EditLast(_) => {}
             VoiceCmd::Macro(phrase) => {
                 let Some(m) = cfg.macros.iter().find(|m| norm(&m.phrase) == phrase).cloned() else {
                     return Err(format!("No macro called “{phrase}”"));
@@ -1195,6 +1200,8 @@ mod tests {
     #[test]
     fn send_it_is_stripped() {
         assert_eq!(super::split_send("see you at 5, send it."), ("see you at 5".to_string(), true));
+        assert_eq!(super::split_send("let me know what to send"), ("let me know what to send".to_string(), false));
         assert_eq!(super::split_send("I will resend"), ("I will resend".to_string(), false));
+        assert_eq!(super::split_send("İletişim, send it."), ("İletişim".to_string(), true));
     }
 }

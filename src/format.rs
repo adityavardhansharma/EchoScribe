@@ -12,6 +12,9 @@
 #[derive(Clone, Copy, Debug)]
 pub struct Opts {
     pub phantom: bool,
+    /// Only drop short conversational phrases ("Thank you", "Bye") on Whisper models where
+    /// silence commonly hallucinates them; always drop YouTube outros ("Thanks for watching").
+    pub whisper_phantoms: bool,
     pub punctuation: bool,
     pub backtrack: bool,
     pub numbers: bool,
@@ -22,7 +25,7 @@ pub struct Opts {
 
 impl Default for Opts {
     fn default() -> Opts {
-        Opts { phantom: true, punctuation: true, backtrack: true, numbers: true, addresses: true, spelling: true, code: false }
+        Opts { phantom: true, whisper_phantoms: false, punctuation: true, backtrack: true, numbers: true, addresses: true, spelling: true, code: false }
     }
 }
 
@@ -37,7 +40,7 @@ pub struct Formatted {
 pub fn apply(text: &str, o: &Opts) -> Formatted {
     let mut t = text.trim().to_string();
     if o.phantom {
-        t = phantom(&t);
+        t = phantom_with(&t, o.whisper_phantoms);
     }
     if t.is_empty() {
         return Formatted::default();
@@ -72,32 +75,36 @@ pub fn apply(text: &str, o: &Opts) -> Formatted {
 
 // ---------------------------------------------------------------- phantoms
 
-const PHANTOMS: [&str; 14] = [
-    "thank you",
-    "thank you very much",
+/// Video-outro hallucinations that never belong in real dictation.
+const ALWAYS_PHANTOMS: [&str; 9] = [
     "thanks for watching",
     "thank you for watching",
     "thanks for watching and see you next time",
     "please subscribe",
     "subscribe to my channel",
     "like and subscribe",
-    "bye",
-    "goodbye",
-    "you",
     "subtitles by the amaraorg community",
     "transcribed by",
     "music",
 ];
+
+/// Phrases Whisper commonly hallucinates in silence, but real people actually say on
+/// non-Whisper models like Deepgram/Sarvam.
+const WHISPER_ONLY_PHANTOMS: [&str; 5] = ["thank you", "thank you very much", "bye", "goodbye", "you"];
 
 fn bare(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect::<String>().to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Drops a whole-clip phantom, and a phantom last sentence after real speech.
-pub fn phantom(text: &str) -> String {
+pub fn phantom_with(text: &str, include_whisper_short: bool) -> String {
     let t = text.trim();
     let b = bare(t);
-    if b.is_empty() || PHANTOMS.contains(&b.as_str()) || b.starts_with("subtitles by") {
+    if b.is_empty()
+        || ALWAYS_PHANTOMS.contains(&b.as_str())
+        || (include_whisper_short && WHISPER_ONLY_PHANTOMS.contains(&b.as_str()))
+        || b.starts_with("subtitles by")
+    {
         return String::new();
     }
     // The last sentence only, and only the video-outro kind: "thank you" can be meant.
@@ -295,11 +302,26 @@ fn is_numberish(w: &str) -> bool {
     w.chars().next().is_some_and(|c| c.is_ascii_digit()) || ["am", "pm"].contains(&w.to_lowercase().as_str())
 }
 
+/// Byte-index-safe ASCII case-insensitive substring search (never panics on multi-byte Unicode).
+fn find_ascii_ci(hay: &str, needle: &str) -> Option<usize> {
+    let hb = hay.as_bytes();
+    let nb = needle.as_bytes();
+    if nb.is_empty() || nb.len() > hb.len() {
+        return None;
+    }
+    for i in 0..=hb.len() - nb.len() {
+        if hay.is_char_boundary(i) && hb[i..i + nb.len()].eq_ignore_ascii_case(nb) {
+            return Some(i);
+        }
+    }
+    None
+}
+
 /// "scratch that" drops the sentence before it; "2 pm, actually 3 pm" keeps only the new value.
 pub fn backtrack(s: &str) -> String {
     let mut t = s.to_string();
     for cue in ["scratch that", "strike that", "cancel that"] {
-        while let Some(i) = t.to_lowercase().find(cue) {
+        while let Some(i) = find_ascii_ci(&t, cue) {
             let before = t[..i].trim_end().trim_end_matches([',', ' ']);
             // Back to the end of the previous sentence (or the start).
             let start = before.trim_end_matches(['.', '!', '?']).rfind(['.', '!', '?', '\n']).map(|k| k + 1).unwrap_or(0);
@@ -309,9 +331,8 @@ pub fn backtrack(s: &str) -> String {
         }
     }
     // "at 2 pm, actually 3 pm" / "no wait 3 pm" / "sorry, 3 pm" / "I mean 3 pm".
-    let lower = t.to_lowercase();
     for cue in [", actually ", " actually, ", ", no wait ", ", sorry ", ", sorry, ", ", i mean ", " no, "] {
-        let Some(i) = lower.find(cue) else { continue };
+        let Some(i) = find_ascii_ci(&t, cue) else { continue };
         let new: Vec<&str> = t[i + cue.len()..].split_whitespace().collect();
         let old: Vec<&str> = t[..i].split_whitespace().collect();
         let n_new = new.iter().take_while(|w| is_numberish(w)).count();
@@ -756,7 +777,7 @@ fn spell(v: Vec<Tok>, spelled: &mut Vec<String>) -> Vec<Tok> {
 
 // ---------------------------------------------------------------- code mode
 
-const STOP: [&str; 22] = ["the", "a", "an", "to", "in", "and", "is", "of", "for", "with", "then", "equals", "on", "from", "into", "as", "at", "by", "or", "if", "that", "which"];
+const STOP: [&str; 23] = ["the", "a", "an", "to", "in", "and", "is", "of", "for", "with", "then", "equals", "symbol", "on", "from", "into", "as", "at", "by", "or", "if", "that", "which"];
 
 /// "camel case user id" → userId, "snake case max retries" → max_retries, "pascal case",
 /// "kebab case", "constant case", "all caps", "dot case", "path case".
@@ -810,7 +831,9 @@ fn casing(v: Vec<Tok>) -> Vec<Tok> {
     out
 }
 
-/// Symbol words that only make sense in code: "double equals", "fat arrow", "open brace"…
+/// Unambiguous multi-word symbol phrases for code mode. Everyday words like "hash", "pipe",
+/// "equals" and "arrow" are intentionally left alone unless prefixed with "symbol" so prose
+/// like "add a hash map with an equals check and pipe the output" is never corrupted.
 fn code_symbols(v: Vec<Tok>) -> Vec<Tok> {
     const SYMS: [(&str, &str, bool); 22] = [
         ("triple equals", "===", false),
@@ -819,7 +842,6 @@ fn code_symbols(v: Vec<Tok>) -> Vec<Tok> {
         ("plus equals", "+=", false),
         ("fat arrow", "=>", false),
         ("thin arrow", "->", false),
-        ("arrow", "->", false),
         ("double colon", "::", true),
         ("open brace", "{", false),
         ("close brace", "}", false),
@@ -827,14 +849,15 @@ fn code_symbols(v: Vec<Tok>) -> Vec<Tok> {
         ("close curly", "}", false),
         ("open angle", "<", true),
         ("close angle", ">", true),
-        ("underscore", "_", true),
-        ("backtick", "`", true),
-        ("hash", "#", false),
-        ("pipe", "|", false),
-        ("ampersand", "&", false),
-        ("tilde", "~", true),
-        ("equals", "=", false),
         ("dollar sign", "$", false),
+        ("symbol underscore", "_", true),
+        ("symbol backtick", "`", true),
+        ("symbol hash", "#", false),
+        ("symbol pipe", "|", false),
+        ("symbol ampersand", "&", false),
+        ("symbol tilde", "~", true),
+        ("symbol equals", "=", false),
+        ("symbol arrow", "->", false),
     ];
     let mut out: Vec<Tok> = Vec::with_capacity(v.len());
     let mut glue_next = false;
@@ -856,7 +879,7 @@ fn code_symbols(v: Vec<Tok>) -> Vec<Tok> {
 }
 
 /// Extra instructions for the cleanup model in code mode.
-pub const CODE_PROMPT: &str = "\nCODE MODE: the speaker is dictating into a code editor or terminal, often to an AI coding agent. Keep identifiers, file names, flags, commands, paths and symbols exactly; write spoken symbols as symbols (\"dash dash force\" → --force, \"dot env\" → .env); never add a trailing period after a command; don't capitalize the first word of a shell command; prefer backticks around code inside prose when Markdown is allowed.\n";
+pub const CODE_PROMPT: &str = "\nCODE MODE: the speaker is dictating into a code editor or terminal, often to an AI coding agent. Keep identifiers, file names, flags, commands and paths literal (\"dash dash force\" → --force, \"dot env\" → .env). Do not turn everyday English words like \"hash\", \"pipe\", \"arrow\" or \"equals\" into symbols unless the context is clearly a literal code expression. Never add a trailing period after a shell command; don't capitalize the first word of a shell command.\n";
 
 #[cfg(test)]
 mod tests {
@@ -871,7 +894,9 @@ mod tests {
 
     #[test]
     fn phantoms() {
-        assert_eq!(f("Thank you."), "");
+        // Real short replies are kept on non-Whisper models, dropped only on Whisper.
+        assert_eq!(f("Thank you."), "Thank you.");
+        assert_eq!(apply("Thank you.", &Opts { whisper_phantoms: true, ..Opts::default() }).text, "");
         assert_eq!(f("Thanks for watching!"), "");
         assert_eq!(f("Ship it today. Thanks for watching!"), "Ship it today.");
         assert_eq!(f("Thank you for the review"), "Thank you for the review");
@@ -889,6 +914,8 @@ mod tests {
     fn backtracks() {
         assert_eq!(backtrack("Let's meet at 2 PM, actually 3 PM."), "Let's meet at 3 PM.");
         assert_eq!(backtrack("Buy milk. Buy eggs, scratch that. Buy bread."), "Buy milk. Buy bread.");
+        // Unicode / multi-byte text must never panic during backtracking.
+        assert_eq!(backtrack("İletişim at 2 PM, actually 3 PM."), "İletişim at 3 PM.");
     }
 
     #[test]
@@ -920,8 +947,9 @@ mod tests {
 
     #[test]
     fn code_mode() {
-        assert_eq!(code("set camel case user id equals five"), "set userId = 5");
+        assert_eq!(code("set camel case user id symbol equals five"), "set userId = 5");
         assert_eq!(code("rename snake case max retries"), "rename max_retries");
         assert_eq!(code("x fat arrow y"), "x => y");
+        assert_eq!(code("add a hash map with an equals check and pipe the output"), "add a hash map with an equals check and pipe the output");
     }
 }

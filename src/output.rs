@@ -52,6 +52,12 @@ pub fn last_text() -> String {
     LAST_TEXT.lock().unwrap().clone()
 }
 
+/// True when a dictation was inserted into the currently focused app within the last 90 seconds.
+pub fn has_recent_insertion() -> bool {
+    *LAST.lock().unwrap() > 0
+        && LAST_AT.lock().unwrap().as_ref().is_some_and(|(t, app)| t.elapsed() < Duration::from_secs(90) && *app == crate::context::active_app())
+}
+
 pub fn press(key: &str) {
     wtype(&["-k", key]);
 }
